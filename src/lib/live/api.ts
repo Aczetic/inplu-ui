@@ -1,0 +1,182 @@
+// The real backend behind src/lib/api.ts, used when NEXT_PUBLIC_DATA_SOURCE=live. Same function names,
+// arguments and return shapes as the mock (src/lib/mock/api.ts). Calls go to the route handler at
+// /api/admin/…, which adds the admin key on the server (src/app/api/admin/[...path]/route.ts).
+//
+// Where the backend's shapes differ from src/lib/types.ts, they are adapted here:
+// - candidateEmail and role can be null in the backend; the UI gets '' instead.
+// - list rows' report has null verdicts until done, and `scores` instead of `overall`.
+// - GET /admin/invites/:id has no openedAt, acceptedAt or lastActivityAt; they come from the list row.
+
+import { ApiError } from '../mock/api';
+import { overallScore, type DimensionId } from '../rubric';
+import type { ActivityEvent, FeedEvent, InviteDetail, InviteRow, Isolation, ReportRow, ReportStatus, SecretHygiene } from '../types';
+
+// ---------------------------------------------------------------------------------------------
+// Fetch helper
+// ---------------------------------------------------------------------------------------------
+
+// Plain words for each status. The backend's own messages are written for developers, so they're
+// only shown for our route handler's 502/503 answers, which are already written for people.
+const STATUS_TEXT: Record<number, string> = {
+  400: 'Something in the request wasn’t accepted. Check it and try again.',
+  401: 'Your session has ended. Sign in again.',
+  404: 'Not found.',
+  409: 'That can’t be done right now.',
+  429: 'Too many requests. Wait a minute and try again.',
+  500: 'The server had a problem. Try again.',
+};
+
+async function call<T>(method: 'GET' | 'POST', path: string, options: { body?: unknown; messages?: Record<number, string> } = {}): Promise<T> {
+  const res = await fetch(`/api/admin/${path}`, {
+    method,
+    headers: options.body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    cache: 'no-store',
+  });
+  const data = await res.json().catch(() => null);
+  if (res.ok) return data as T;
+
+  // The session expired while the page was open: go back to sign-in, then return here.
+  // A full page load (this isn't a component, so there's no router), and the proxy checks again.
+  if (res.status === 401 && typeof window !== 'undefined') {
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+  }
+  const message = options.messages?.[res.status] ?? STATUS_TEXT[res.status] ?? data?.message ?? 'Something went wrong. Try again.';
+  throw new ApiError(res.status, message);
+}
+
+// Like call(), but a 404 becomes null (the mock's answer for "nothing here").
+async function callOrNull<T>(path: string): Promise<T | null> {
+  try {
+    return await call<T>('GET', path);
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null;
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Backend shapes, where they differ from src/lib/types.ts
+// ---------------------------------------------------------------------------------------------
+
+type BackendInviteRow = Omit<InviteRow, 'candidateEmail' | 'role' | 'report'> & {
+  candidateEmail: string | null;
+  role: string | null;
+  report: {
+    status: ReportStatus;
+    secretHygiene: SecretHygiene | null;
+    isolation: Isolation | null;
+    scores?: Partial<Record<DimensionId, number>> | null; // coming soon; may be missing
+  } | null;
+};
+
+type BackendInviteDetail = Omit<InviteDetail, 'candidateEmail' | 'role' | 'openedAt' | 'acceptedAt' | 'lastActivityAt'> & {
+  candidateEmail: string | null;
+  role: string | null;
+};
+
+type BackendFeedEvent = ActivityEvent & { invite: { id: string; candidateEmail: string | null; role: string | null } };
+
+function toInviteRow(row: BackendInviteRow): InviteRow {
+  let report: InviteRow['report'] = null;
+  if (row.report) {
+    report = { status: row.report.status };
+    if (row.report.secretHygiene) report.secretHygiene = row.report.secretHygiene;
+    if (row.report.isolation) report.isolation = row.report.isolation;
+    const overall = row.report.scores ? overallScore(row.report.scores) : null;
+    if (overall !== null) report.overall = overall;
+  }
+  return { ...row, candidateEmail: row.candidateEmail ?? '', role: row.role ?? '', report };
+}
+
+// ---------------------------------------------------------------------------------------------
+// API
+// ---------------------------------------------------------------------------------------------
+
+// GET /admin/invites: newest first.
+export async function listInvites(): Promise<InviteRow[]> {
+  const rows = await call<BackendInviteRow[]>('GET', 'invites');
+  return rows.map(toInviteRow);
+}
+
+// GET /admin/invites/:id (null for an unknown id). The progress times come from the list row.
+export async function getInvite(id: string): Promise<InviteDetail | null> {
+  const [detail, rows] = await Promise.all([callOrNull<BackendInviteDetail>(`invites/${encodeURIComponent(id)}`), listInvites()]);
+  if (!detail) return null;
+  const row = rows.find((r) => r.id === detail.id);
+  return {
+    ...detail,
+    candidateEmail: detail.candidateEmail ?? '',
+    role: detail.role ?? '',
+    openedAt: row?.openedAt ?? null,
+    acceptedAt: row?.acceptedAt ?? null,
+    lastActivityAt: row?.lastActivityAt ?? null,
+  };
+}
+
+// GET /admin/invites/:id/events: oldest first. [] for an unknown id, like the mock.
+export async function listInviteEvents(id: string): Promise<ActivityEvent[]> {
+  return (await callOrNull<ActivityEvent[]>(`invites/${encodeURIComponent(id)}/events`)) ?? [];
+}
+
+// GET /admin/events?limit&beforeId: newest first. beforeId = the oldest id already shown.
+export async function listEvents({ limit = 50, beforeId }: { limit?: number; beforeId?: string }): Promise<FeedEvent[]> {
+  const query = new URLSearchParams({ limit: String(limit) });
+  if (beforeId) query.set('beforeId', beforeId);
+  const events = await call<BackendFeedEvent[]>('GET', `events?${query}`);
+  return events.map((e) => ({ ...e, invite: { id: e.invite.id, candidateEmail: e.invite.candidateEmail ?? '', role: e.invite.role ?? '' } }));
+}
+
+// GET /admin/reports/:inviteId (null before the candidate submits: the backend answers 404)
+export async function getReport(inviteId: string): Promise<ReportRow | null> {
+  return callOrNull<ReportRow>(`reports/${encodeURIComponent(inviteId)}`);
+}
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// POST /admin/invites, once per email, one after another. Returns the new rows from a fresh list.
+export async function createInvites(input: { emails: string[]; role: string }): Promise<InviteRow[]> {
+  const role = input.role.trim();
+  const emails = [...new Set(input.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+  if (!role) throw new ApiError(400, 'Enter the role.');
+  if (emails.length === 0) throw new ApiError(400, 'Enter at least one email address.');
+  const bad = emails.find((e) => !EMAIL_PATTERN.test(e));
+  if (bad) throw new ApiError(400, `${bad} isn't a valid email address.`);
+
+  const createdIds: string[] = [];
+  for (const email of emails) {
+    try {
+      const created = await call<{ id: string; code: string; expiresAt: string }>('POST', 'invites', { body: { candidateEmail: email, role } });
+      createdIds.push(created.id);
+    } catch (err) {
+      // Some invites may already exist; say so, so nobody sends them twice.
+      const reason = err instanceof Error ? err.message : 'Something went wrong.';
+      const done = createdIds.length ? `${createdIds.length} of ${emails.length} invites were created. ` : '';
+      throw new ApiError(err instanceof ApiError ? err.status : 500, `${done}The invite for ${email} failed: ${reason}`);
+    }
+  }
+
+  const rows = await listInvites();
+  return createdIds.map((id) => rows.find((r) => r.id === id)).filter((r): r is InviteRow => Boolean(r));
+}
+
+// POST /admin/invites/:id/revoke. Revoking twice returns the same answer; 404 unknown, 409 completed.
+export async function revokeInvite(id: string): Promise<{ ok: true; status: 'revoked'; revokedAt: string }> {
+  return call('POST', `invites/${encodeURIComponent(id)}/revoke`, {
+    messages: { 404: 'No candidate with this id.', 409: 'Submitted sessions can’t be revoked.' },
+  });
+}
+
+// POST /admin/reports/:inviteId/retry. 404 without a report, 409 when it can't be retried.
+export async function retryReport(inviteId: string): Promise<{ ok: true; status: 'queued' }> {
+  return call('POST', `reports/${encodeURIComponent(inviteId)}/retry`, {
+    messages: { 404: 'There is no report for this candidate yet.', 409: 'This evaluation can’t be restarted right now.' },
+  });
+}
+
+// Not in the backend yet (no resend endpoint), so this always fails with a plain message.
+export async function resendInvite(id: string): Promise<{ ok: true }> {
+  void id; // same signature as the mock
+  throw new ApiError(501, 'Resending invites isn’t available yet.');
+}

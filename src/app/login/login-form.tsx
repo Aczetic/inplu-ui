@@ -11,6 +11,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { CONTACT_EMAIL } from '@/lib/brand';
+import { LIVE_DATA } from '@/lib/live/mode';
+
+// Where to go after signing in: the page the proxy sent us from (?next=…), if it is a dashboard page.
+function nextPath() {
+  const next = new URLSearchParams(window.location.search).get('next');
+  return next && next.startsWith('/dashboard') ? next : '/dashboard';
+}
 
 export function LoginForm() {
   const router = useRouter();
@@ -20,13 +27,28 @@ export function LoginForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setError('Enter the email address you use for work.');
+    // With the mock, any email and password will do. With live data only the shared password is checked.
+    if (!LIVE_DATA && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setError('Enter the email address you use for work.');
     if (!password) return setError('Enter your password.');
     setError(null);
     setBusy(true);
-    router.push('/dashboard');
+    if (!LIVE_DATA) return router.push('/dashboard');
+
+    try {
+      const res = await fetch('/api/session', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }) });
+      if (res.ok) {
+        // A full page load, so the new cookie is sent and no redirect cached by the router is reused.
+        window.location.assign(nextPath());
+        return;
+      }
+      const data = await res.json().catch(() => null);
+      setError(data?.message ?? 'Signing in didn’t work. Try again.');
+    } catch {
+      setError('Signing in didn’t work. Check your connection and try again.');
+    }
+    setBusy(false);
   }
 
   return (
@@ -53,22 +75,26 @@ export function LoginForm() {
           </div>
           <div className="rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
             <h1 className="text-lg font-semibold tracking-tight">Sign in</h1>
-            <p className="mt-1 text-sm text-muted-foreground">To your hiring team&rsquo;s dashboard.</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {LIVE_DATA ? 'Enter your hiring team’s dashboard password.' : 'To your hiring team’s dashboard.'}
+            </p>
 
             <form onSubmit={submit} className="mt-6 space-y-4" noValidate>
-              <div className="space-y-1.5">
-                <Label htmlFor="email">Work email</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  autoComplete="email"
-                  autoFocus
-                  placeholder="you@company.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  aria-invalid={error?.includes('email') || undefined}
-                />
-              </div>
+              {!LIVE_DATA && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="email">Work email</Label>
+                  <Input
+                    id="email"
+                    type="email"
+                    autoComplete="email"
+                    autoFocus
+                    placeholder="you@company.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    aria-invalid={error?.includes('email') || undefined}
+                  />
+                </div>
+              )}
               <div className="space-y-1.5">
                 <div className="flex items-baseline justify-between">
                   <Label htmlFor="password">Password</Label>
@@ -81,6 +107,7 @@ export function LoginForm() {
                     id="password"
                     type={show ? 'text' : 'password'}
                     autoComplete="current-password"
+                    autoFocus={LIVE_DATA}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     className="pr-9"

@@ -2,7 +2,7 @@
 
 import { ChevronsUpDown, LogOut, Settings } from 'lucide-react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Suspense } from 'react';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
@@ -71,6 +71,16 @@ function ActiveNavLinks() {
 
 function UserMenu() {
   const { isMobile } = useSidebar();
+  const router = useRouter();
+
+  // Clears the session cookie (nothing to clear with the mock), then goes to /login. refresh() drops
+  // the dashboard pages the router kept, so Back can't show them without signing in again.
+  async function signOut() {
+    await fetch('/api/session', { method: 'DELETE' }).catch(() => null);
+    router.replace('/login');
+    router.refresh();
+  }
+
   return (
     <SidebarMenu>
       <SidebarMenuItem>
@@ -99,11 +109,9 @@ function UserMenu() {
                 Settings
               </Link>
             </DropdownMenuItem>
-            <DropdownMenuItem asChild>
-              <Link href="/login">
-                <LogOut />
-                Sign out
-              </Link>
+            <DropdownMenuItem onSelect={signOut}>
+              <LogOut />
+              Sign out
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
