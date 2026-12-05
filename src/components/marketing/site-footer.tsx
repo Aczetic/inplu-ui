@@ -17,7 +17,7 @@ export function SiteFooter() {
         <FooterColumn
           title="Get started"
           links={[
-            { href: '/start', label: 'Downloads page' },
+            { href: '/start', label: 'Downloads' },
             { href: '/login', label: 'Sign in' },
             { href: `mailto:${SUPPORT_EMAIL}`, label: 'Contact us' },
           ]}

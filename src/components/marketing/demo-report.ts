@@ -10,6 +10,7 @@ export const DEMO_SCORES: Record<DimensionId, number> = {
   verification: 3,
   scopeControl: 4,
   direction: 4.5,
+  understanding: 4,
 };
 
 export const DEMO_OVERALL = overallScore(DEMO_SCORES) ?? 0;
@@ -50,6 +51,7 @@ export const HERO_PROFILES: HeroProfile[] = [
       verification: 1.5,
       scopeControl: 2,
       direction: 1.5,
+      understanding: 1.5,
     },
     secretHygiene: 'red',
     isolation: 'violated',
@@ -67,6 +69,7 @@ export const HERO_PROFILES: HeroProfile[] = [
       verification: 3,
       scopeControl: 3.5,
       direction: 3,
+      understanding: 3,
     },
     secretHygiene: 'amber',
     isolation: 'respected',
@@ -84,6 +87,7 @@ export const HERO_PROFILES: HeroProfile[] = [
       verification: 2,
       scopeControl: 2.5,
       direction: 4,
+      understanding: 4.5,
     },
     secretHygiene: 'green',
     isolation: 'violated',

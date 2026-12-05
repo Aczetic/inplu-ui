@@ -10,7 +10,8 @@ export type DimensionId =
   | 'codebaseNavigation'
   | 'verification'
   | 'scopeControl'
-  | 'direction';
+  | 'direction'
+  | 'understanding';
 
 export type CategoryId = 'specification' | 'reasoning' | 'workflow' | 'ownership';
 
@@ -127,6 +128,18 @@ export const DIMENSIONS: Dimension[] = [
       1: 'Hands over the whole problem and takes whatever comes back.',
       3: 'Steers at key moments; otherwise follows the agent.',
       5: 'Clearly in charge: sets the plan, rejects wrong turns, makes the judgement calls.',
+    },
+  },
+  {
+    id: 'understanding',
+    name: 'Understanding',
+    category: 'ownership',
+    measures: 'Makes sure they understand what the agent wrote before it ships.',
+    weight: 1,
+    anchors: {
+      1: 'Keeps code they never read or asked about.',
+      3: 'Asks about parts that look unfamiliar; takes the rest on trust.',
+      5: 'Asks the agent to explain unclear changes and could walk someone else through every change that ships.',
     },
   },
 ];
