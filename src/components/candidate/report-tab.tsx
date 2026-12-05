@@ -1,0 +1,285 @@
+'use client';
+
+// The Report tab: the finished report, or what is happening instead (no report yet, in progress, failed).
+import { useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
+import { AlertTriangle, FileClock, Info, Loader2, RotateCcw } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { CountUp, StaggerItem, StaggerList } from '@/components/dashboard/motion';
+import { EmptyState } from '@/components/dashboard/page-header';
+import { StatusBadge } from '@/components/dashboard/status';
+import { api } from '@/lib/api';
+import { CATEGORIES, COMPUTED_CHECKS, DIMENSIONS, dimension, overallScore, type CategoryId, type Dimension } from '@/lib/rubric';
+import { canRetryReport, plural, type Stage, type Tone } from '@/lib/stage';
+import type { Isolation, Report, ReportRow, SecretHygiene } from '@/lib/types';
+import { errorWords, formatDateTime, timeAgo } from '@/lib/wording';
+import { ScoreRadar } from './score-radar';
+import { PRESS, SectionTitle, where } from './shared';
+
+export function ReportTab({ report, stage, inviteId, onChanged }: { report: ReportRow | null; stage: Stage; inviteId: string; onChanged: () => void }) {
+  if (!report) return <NoReport stage={stage} />;
+  if (report.status === 'done' && report.report) return <ReportView report={report.report} />;
+  if (report.status === 'failed') return <Failed row={report} inviteId={inviteId} onChanged={onChanged} />;
+  return <InProgress row={report} inviteId={inviteId} onChanged={onChanged} />;
+}
+
+// ----- States -----
+
+function NoReport({ stage }: { stage: Stage }) {
+  const text = stage.ended
+    ? 'This invite closed before the candidate submitted, so no report will be written.'
+    : 'The report is written once the candidate submits their sessions. Shared sessions show in the Sessions tab as they arrive.';
+  return (
+    <EmptyState icon={<FileClock />} title="No report yet" className="rounded-xl border border-dashed">
+      {text}
+    </EmptyState>
+  );
+}
+
+function RetryButton({ inviteId, onChanged, label = 'Retry evaluation' }: { inviteId: string; onChanged: () => void; label?: string }) {
+  const [busy, setBusy] = useState(false);
+  async function retry() {
+    setBusy(true);
+    try {
+      await api.retryReport(inviteId);
+      toast.success('Evaluation restarted');
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Something went wrong. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Button size="sm" className={PRESS} onClick={retry} disabled={busy}>
+      {busy ? <Loader2 className="animate-spin" aria-hidden /> : <RotateCcw aria-hidden />}
+      {label}
+    </Button>
+  );
+}
+
+function InProgress({ row, inviteId, onChanged }: { row: ReportRow; inviteId: string; onChanged: () => void }) {
+  const stuck = canRetryReport(row);
+  const status = row.status === 'running' ? `Started ${timeAgo(row.updatedAt)}` : `Queued ${timeAgo(row.updatedAt)}`;
+  return (
+    <div className="space-y-4" aria-busy="true">
+      <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-start gap-3">
+          <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-info motion-reduce:animate-none" aria-hidden />
+          <div>
+            <p className="text-sm font-medium">Evaluation in progress</p>
+            <p className="text-sm text-muted-foreground">
+              {status}. Reports usually take a few minutes; this page updates on its own.
+              {stuck && ' This one has been waiting longer than it should, so you can restart it.'}
+            </p>
+          </div>
+        </div>
+        {stuck && <RetryButton inviteId={inviteId} onChanged={onChanged} />}
+      </div>
+      <div className="grid gap-4 md:grid-cols-[200px_1fr]">
+        <Skeleton className="h-40 rounded-xl" />
+        <Skeleton className="h-40 rounded-xl" />
+      </div>
+      <div className="space-y-2">
+        {Array.from({ length: 5 }, (_, i) => (
+          <Skeleton key={i} className="h-10 rounded-lg" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Failed({ row, inviteId, onChanged }: { row: ReportRow; inviteId: string; onChanged: () => void }) {
+  const retry = canRetryReport(row);
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-danger/30 bg-danger/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex items-start gap-3">
+        <AlertTriangle className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
+        <div>
+          <p className="text-sm font-medium">The report couldn&apos;t be written</p>
+          <p className="text-sm text-muted-foreground">{errorWords(row.error)}</p>
+          <p className="mt-1 text-xs text-muted-foreground">Failed {timeAgo(row.updatedAt)}. The candidate&apos;s sessions are safe and don&apos;t need to be shared again.</p>
+        </div>
+      </div>
+      {retry && <RetryButton inviteId={inviteId} onChanged={onChanged} />}
+    </div>
+  );
+}
+
+// ----- The finished report -----
+
+const HYGIENE_TONE: Record<SecretHygiene, Tone> = { green: 'green', amber: 'amber', red: 'red' };
+const ISOLATION_TONE: Record<Isolation, Tone> = { respected: 'green', violated: 'red' };
+
+function ReportView({ report }: { report: Report }) {
+  const { evaluation } = report;
+  const overall = overallScore(evaluation.scores);
+  const sessions = report.transcripts.length;
+
+  return (
+    <div className="space-y-8">
+      {/* Overall score, chart and the two computed checks */}
+      <section className="grid gap-4 rounded-xl border bg-card p-4 md:grid-cols-[minmax(0,1fr)_300px] md:items-center">
+        <div className="space-y-4">
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">Overall score</p>
+            {overall != null ? (
+              <p className="mt-1 flex items-baseline gap-1 tabular-nums" aria-label={`${overall.toFixed(1)} out of 5`}>
+                <CountUp value={overall} decimals={1} className="text-5xl font-semibold tracking-tight" />
+                <span className="text-lg text-muted-foreground">/5</span>
+              </p>
+            ) : (
+              <p className="mt-1 text-sm text-muted-foreground">Not scored</p>
+            )}
+            <p className="mt-1 text-xs text-muted-foreground">
+              Weighted across {plural(DIMENSIONS.length, 'dimension')}, from {plural(sessions, 'session')}.
+            </p>
+          </div>
+          <div className="space-y-3">
+            <Check
+              name={COMPUTED_CHECKS[0].name}
+              tone={HYGIENE_TONE[report.secretHygiene]}
+              value={COMPUTED_CHECKS[0].values[report.secretHygiene]}
+              note={evaluation.secretHygieneNote}
+            />
+            <Check
+              name={COMPUTED_CHECKS[1].name}
+              tone={ISOLATION_TONE[report.isolation]}
+              value={COMPUTED_CHECKS[1].values[report.isolation]}
+              note={evaluation.isolationNote}
+            />
+          </div>
+        </div>
+        <ScoreRadar scores={evaluation.scores} />
+      </section>
+
+      <section>
+        <SectionTitle>Summary</SectionTitle>
+        <p className="max-w-prose text-sm leading-relaxed text-foreground/90">{evaluation.summary}</p>
+        {report.condenseLevel > 0 && (
+          <p className="mt-3 flex max-w-prose items-start gap-1.5 text-xs text-muted-foreground">
+            <Info className="mt-px size-3.5 shrink-0" aria-hidden />
+            These sessions were long, so they were shortened before evaluation (level {report.condenseLevel}). Some detail from
+            the middle of the work may not be reflected.
+          </p>
+        )}
+      </section>
+
+      <section>
+        <SectionTitle description="Each score is out of 5. The line under it is what that level looks like in the rubric.">Scores</SectionTitle>
+        <div className="space-y-6">
+          {(Object.keys(CATEGORIES) as CategoryId[]).map((cat) => {
+            const dims = DIMENSIONS.filter((d) => d.category === cat);
+            if (dims.length === 0) return null;
+            return (
+              <div key={cat}>
+                <div className="mb-2 flex items-baseline gap-2">
+                  <h4 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{CATEGORIES[cat].name}</h4>
+                  <span className="truncate text-xs text-muted-foreground/70">{CATEGORIES[cat].description}</span>
+                </div>
+                <StaggerList className="divide-y rounded-xl border bg-card">
+                  {dims.map((d) => (
+                    <StaggerItem key={d.id} className="px-4 py-3">
+                      <DimensionRow d={d} score={evaluation.scores[d.id]} />
+                    </StaggerItem>
+                  ))}
+                </StaggerList>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section>
+        <SectionTitle description="Where in the sessions each judgement comes from. Prompts themselves aren't shown.">Evidence</SectionTitle>
+        {evaluation.evidence.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No evidence was recorded.</p>
+        ) : (
+          <StaggerList className="divide-y rounded-xl border bg-card">
+            {evaluation.evidence.map((e, i) => (
+              <StaggerItem key={i} className="flex flex-col gap-0.5 px-4 py-2.5 sm:flex-row sm:items-baseline sm:gap-3">
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums sm:w-36">{where(e.transcript, e.turn)}</span>
+                <span className="text-sm">
+                  <span className="font-medium">{evidenceName(e.dimension)}:</span> {e.why}
+                </span>
+              </StaggerItem>
+            ))}
+          </StaggerList>
+        )}
+      </section>
+
+      <section>
+        <SectionTitle description="Questions to ask in the next interview, based on these sessions.">Follow-up questions</SectionTitle>
+        <ol className="space-y-2">
+          {evaluation.followUpQuestions.map((q, i) => (
+            <li key={i} className="flex gap-3 text-sm">
+              <span className="w-4 shrink-0 text-right text-muted-foreground tabular-nums">{i + 1}.</span>
+              <span>{q}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <p className="text-xs text-muted-foreground">
+        Written {formatDateTime(report.generatedAt)} · Rubric {report.rubricVersion}
+      </p>
+    </div>
+  );
+}
+
+function Check({ name, tone, value, note }: { name: string; tone: Tone; value: string; note: string }) {
+  return (
+    <div className="space-y-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-muted-foreground">{name}</span>
+        <StatusBadge tone={tone}>{value}</StatusBadge>
+      </div>
+      {note && <p className="text-xs leading-relaxed text-muted-foreground">{note}</p>}
+    </div>
+  );
+}
+
+// The rubric has anchors at 1, 3 and 5; a 2 or a 4 partly meets the level above.
+function anchorText(d: Dimension, score: number) {
+  if (score === 1 || score === 3 || score === 5) return d.anchors[score];
+  const above = Math.min(5, score + 1) as 3 | 5;
+  return `Partly: ${d.anchors[above]}`;
+}
+
+function DimensionRow({ d, score }: { d: Dimension; score?: number }) {
+  const reduce = useReducedMotion();
+  const has = typeof score === 'number';
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-sm font-medium">{d.name}</span>
+        <span className="text-sm tabular-nums" aria-label={has ? `${score} out of 5` : 'Not scored'}>
+          {has ? (
+            <>
+              <span className="font-semibold">{score}</span>
+              <span className="text-xs text-muted-foreground">/5</span>
+            </>
+          ) : (
+            <span className="text-muted-foreground">-</span>
+          )}
+        </span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+        <motion.div
+          className="h-full rounded-full bg-foreground/80"
+          initial={reduce ? false : { width: 0 }}
+          animate={{ width: `${((score ?? 0) / 5) * 100}%` }}
+          transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1], delay: 0.1 }}
+        />
+      </div>
+      <p className="text-xs leading-relaxed text-muted-foreground">{has ? anchorText(d, Math.round(score)) : d.measures}</p>
+    </div>
+  );
+}
+
+function evidenceName(id: string) {
+  const check = COMPUTED_CHECKS.find((c) => c.id === id);
+  return check?.name ?? dimension(id)?.name ?? id;
+}

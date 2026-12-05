@@ -4,7 +4,7 @@
    Everything here is a plain global used by api.js and the pages.
 
    Sections: 1. product name · 2. text and time · 3. stage rule
-             4. event words · 5. finding words · 6. badges
+             4. event and error words · 5. finding words · 6. badges
              7. invite message · 8. announcements · 9. copy buttons
              10. revoke dialog · 11. header menu · 12. init
    ====================================================================== */
@@ -159,6 +159,34 @@ const REJECT_REASONS = {
   not_gzip: 'Upload refused: the file arrived in the wrong format',
 };
 
+// Why a report failed. The API sends an error class, never a message; these are the words reviewers see.
+const ERROR_CLASSES = {
+  llm_not_configured: "The evaluation service isn't set up yet.",
+  llm_rate_limited: 'The AI service is busy. Try again in a few minutes.',
+  llm_server_error: 'The AI service had a problem. Try again.',
+  llm_timeout: 'The AI service took too long to answer. Try again.',
+  llm_network: "The AI service couldn't be reached. Try again.",
+  llm_invalid_output: "The AI service gave an answer that couldn't be used, twice. Try again.",
+  input_too_large: "These sessions are too long to evaluate. Retrying won't help; contact support.",
+  internal_error: 'Something went wrong while writing the report. Try again.',
+};
+function errorWords(errorClass) {
+  if (ERROR_CLASSES[errorClass]) return ERROR_CLASSES[errorClass];
+  if (/^llm_rejected_/.test(String(errorClass))) return 'The AI service turned the request down. The evaluation settings need checking before a retry.';
+  return "The evaluation couldn't be completed. Try again.";
+}
+
+// A report may be retried when it failed, or when it has sat in queued or running for over 20 minutes
+// (longer than an analysis job can live, so the job was lost). The backend applies the same rule.
+// Some failures can't be fixed by retrying, so no Retry is offered for them.
+const STUCK_AFTER_MS = 20 * 60000;
+const NO_RETRY_ERRORS = ['llm_not_configured', 'input_too_large'];
+function canRetryReport(row) {
+  if (!row) return false;
+  if (row.status === 'failed') return !NO_RETRY_ERRORS.includes(row.error);
+  return (row.status === 'queued' || row.status === 'running') && Date.now() - Date.parse(row.updatedAt) > STUCK_AFTER_MS;
+}
+
 // "Plugin 0.1.0", or "Plugin: unknown version" when the plugin sent none (null).
 const pluginWords = (v) => (v ? `Plugin ${v}` : 'Plugin: unknown version');
 
@@ -178,10 +206,10 @@ function describeEvent(e) {
     }
     case 'upload_rejected': return { text: REJECT_REASONS[d.reason] || 'Upload refused', problem: true };
     case 'submitted': return { text: `Submitted ${plural(d.sessions || 0, 'session')}` };
-    case 'analysis_queued': return { text: 'Report queued' };
+    case 'analysis_queued': return { text: d.retry ? 'Evaluation restarted' : 'Report queued' };
     case 'analysis_started': return { text: 'Report started' };
     case 'analysis_done': return { text: 'Report ready' };
-    case 'analysis_failed': return { text: 'Report failed', meta: d.error || '', problem: true };
+    case 'analysis_failed': return { text: 'Report failed', meta: errorWords(d.errorClass), problem: true };
     case 'invite_revoked': return { text: 'Invite revoked' };
     default: return { text: capitalize(String(e.kind).replace(/_/g, ' ')) };
   }

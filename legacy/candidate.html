@@ -138,6 +138,7 @@ function render() {
 
   wireHead();
   wireTabs();
+  wireRetry();
   const fromHash = location.hash.slice(1);
   if (TABS.some((t) => t.key === fromHash)) selectTab(fromHash, false);
 }
@@ -277,17 +278,55 @@ function renderReportTab() {
   if (!reportRow) {
     return `<div class="card state"><h3 class="block-title">No report yet</h3><p class="muted">${esc(NO_REPORT[stage.key] || 'There is no report for this candidate.')}</p></div>`;
   }
-  if (reportRow.status === 'queued') {
-    return `<div class="card state"><h3 class="block-title">Report queued</h3><p class="muted">The candidate submitted their sessions. The review starts shortly.</p></div>`;
-  }
-  if (reportRow.status === 'running') {
-    return `<div class="card state"><div class="spinner" aria-hidden="true"></div><h3 class="block-title">Report in progress</h3><p class="muted">The shared sessions are being reviewed.</p></div>`;
+  const retry = canRetryReport(reportRow)
+    ? `<div class="btn-row"><button type="button" class="btn" id="retry-btn">Retry the evaluation</button></div><p id="retry-status" class="small" role="status"></p>`
+    : '';
+  if (reportRow.status === 'queued' || reportRow.status === 'running') {
+    const waiting = canRetryReport(reportRow)
+      ? `<p>This has been waiting for over 20 minutes, which is longer than an evaluation takes. Retry it to start again.</p>`
+      : `<p class="muted">${reportRow.status === 'queued' ? 'The candidate submitted their sessions. The evaluation starts shortly.' : 'The shared sessions are being evaluated.'}</p>`;
+    return `<div class="card state">${reportRow.status === 'running' ? '<div class="spinner" aria-hidden="true"></div>' : ''}
+      <h3 class="block-title">${reportRow.status === 'queued' ? 'Report queued' : 'Report in progress'}</h3>${waiting}${retry}</div>`;
   }
   if (reportRow.status === 'failed') {
-    return `<div class="notice notice--red"><h3 class="block-title">The report could not be written</h3><p>${esc(reportRow.error || '')}</p><p>The shared sessions are kept, so the review can run again.</p></div>`;
+    return `<div class="notice notice--red state"><h3 class="block-title">The report could not be written</h3>
+      <p>${esc(errorWords(reportRow.error))}</p>
+      <p>The shared sessions are kept, so the evaluation can run again.</p>${retry}</div>`;
   }
   const r = reportRow.report;
-  return [renderVerdicts(r), renderSummary(r), renderScores(r), renderEvidence(r), renderFollowUps(r)].join('');
+  return [renderCondenseNote(r), renderVerdicts(r), renderSummary(r), renderScores(r), renderEvidence(r), renderFollowUps(r)].join('');
+}
+
+// A quiet note when very long sessions had to be shortened for the evaluation (Report.condenseLevel 1 to 3).
+const CONDENSE_NOTES = {
+  1: 'Very long sessions: some tool output was left out of the evaluation.',
+  2: "Very long sessions: tool output was left out and the agent's replies were shortened for the evaluation.",
+  3: "Very long sessions: tool output and tool calls were left out and the agent's replies shortened for the evaluation.",
+};
+function renderCondenseNote(r) {
+  const note = CONDENSE_NOTES[r.condenseLevel];
+  return note ? `<p class="small muted">${esc(note)} The candidate's prompts were always evaluated in full.</p>` : '';
+}
+
+// "Retry the evaluation": queue the analysis again, then redraw the page from fresh data.
+function wireRetry() {
+  const button = document.getElementById('retry-btn');
+  if (!button) return;
+  button.addEventListener('click', async () => {
+    const status = document.getElementById('retry-status');
+    button.disabled = true;
+    button.textContent = 'Restarting…';
+    try {
+      await api.retryReport(inviteId);
+      announce('Evaluation restarted.');
+      await load();
+      selectTab('report', false);
+    } catch (err) {
+      status.textContent = err.status === 409 ? 'The evaluation is already running, so it was not restarted.' : "The evaluation couldn't be restarted. Try again in a minute.";
+      button.disabled = false;
+      button.textContent = 'Retry the evaluation';
+    }
+  });
 }
 
 // Verdicts: set by rule from the findings and path flags.

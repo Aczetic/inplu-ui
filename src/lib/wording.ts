@@ -1,0 +1,121 @@
+// Plain words for codes the API sends: events, upload rejections, report errors, secret rules,
+// locations and tools (ported from the old UI's common.js). Pages never show a raw code.
+
+import { plural } from './stage';
+import type { ActivityEvent, Location } from './types';
+
+export const REJECT_REASONS: Record<string, string> = {
+  too_large: 'Session too large to share',
+  redaction_failed: "Session couldn't be cleaned safely, so it wasn't stored",
+  scan_failed: "Session couldn't be checked for secrets, so it wasn't stored",
+  no_consent: 'Upload refused: terms not accepted',
+  invite_completed: 'Upload refused: sessions were already submitted',
+  invite_expired: 'Upload refused: the invite had expired',
+  invite_revoked: 'Upload refused: the invite was revoked',
+  invite_closed: 'Upload refused: the invite is closed',
+  not_gzip: 'Upload refused: the file arrived in the wrong format',
+};
+
+export const ERROR_CLASSES: Record<string, string> = {
+  llm_not_configured: "The evaluation service isn't set up yet.",
+  llm_rate_limited: 'The evaluation service is busy. Try again in a few minutes.',
+  llm_server_error: 'The evaluation service had a problem. Try again.',
+  llm_timeout: 'The evaluation service took too long to answer. Try again.',
+  llm_network: "The evaluation service couldn't be reached. Try again.",
+  llm_invalid_output: "The evaluation came back unusable twice. Try again.",
+  input_too_large: "These sessions are too long to evaluate. Retrying won't help; contact support.",
+  internal_error: 'Something went wrong while writing the report. Try again.',
+};
+
+export function errorWords(errorClass: string | null): string {
+  if (errorClass && ERROR_CLASSES[errorClass]) return ERROR_CLASSES[errorClass];
+  if (errorClass?.startsWith('llm_rejected_')) return 'The evaluation service turned the request down. The settings need checking before a retry.';
+  return "The evaluation couldn't be completed. Try again.";
+}
+
+const capitalize = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+const pluginWords = (v: unknown) => (typeof v === 'string' && v ? `Plugin ${v}` : 'Plugin: unknown version');
+
+// The fields event details can carry (spec §7.3); each kind uses a few of them.
+type EventDetail = {
+  role?: string;
+  pluginVersion?: string | null;
+  termsVersion?: string;
+  parentSessionId?: string | null;
+  uploadCount?: number;
+  findings?: number;
+  pathFlags?: number;
+  reason?: string;
+  sessions?: number;
+  retry?: boolean;
+  errorClass?: string;
+};
+
+// One event as a sentence. `problem` marks the ones shown in red.
+export function describeEvent(e: Pick<ActivityEvent, 'kind' | 'detail'>): { text: string; meta?: string; problem?: boolean } {
+  const d = e.detail as EventDetail;
+  switch (e.kind) {
+    case 'invite_created': return { text: d.role ? `Invited for the ${d.role} role` : 'Invited' };
+    case 'invite_opened': return { text: 'Opened the plugin', meta: pluginWords(d.pluginVersion) };
+    case 'terms_accepted': return { text: 'Accepted the terms', meta: [d.termsVersion && `Terms ${d.termsVersion}`, pluginWords(d.pluginVersion)].filter(Boolean).join(' · ') };
+    case 'upload_stored': {
+      let text = d.parentSessionId ? 'Shared a subagent session' : 'Shared a session';
+      if ((d.uploadCount ?? 0) > 1) text += ' again, replacing the earlier copy';
+      const notes = [];
+      if (d.findings) notes.push(`${plural(d.findings, 'secret')} removed`);
+      if (d.pathFlags) notes.push(`${plural(d.pathFlags, 'file')} outside the project`);
+      return { text, meta: notes.join(' · ') || undefined };
+    }
+    case 'upload_rejected': return { text: (d.reason && REJECT_REASONS[d.reason]) || 'Upload refused', problem: true };
+    case 'submitted': return { text: `Submitted ${plural(d.sessions ?? 0, 'session')}` };
+    case 'analysis_queued': return { text: d.retry ? 'Evaluation restarted' : 'Report queued' };
+    case 'analysis_started': return { text: 'Report started' };
+    case 'analysis_done': return { text: 'Report ready' };
+    case 'analysis_failed': return { text: 'Report failed', meta: errorWords(d.errorClass ?? null), problem: true };
+    case 'invite_revoked': return { text: 'Invite revoked' };
+    default: return { text: capitalize(String(e.kind).replace(/_/g, ' ')) };
+  }
+}
+
+const RULE_NAMES: Record<string, string> = {
+  'stripe-access-token': 'Stripe live key',
+  'url-with-password': 'Database URL with password',
+  'github-pat': 'GitHub access token',
+  'slack-bot-token': 'Slack bot token',
+  'aws-access-token': 'AWS access key',
+  'generic-api-key': 'API key',
+  'private-key': 'Private key',
+  'private-key-base64': 'Private key (base64)',
+  'env-assignment-secret': 'Secret in an environment variable',
+  jwt: 'Access token (JWT)',
+};
+export const ruleName = (ruleId: string) => RULE_NAMES[ruleId] ?? ruleId.split(/[-_]/).map(capitalize).join(' ');
+
+// Serious (red) = typed or sent by the candidate; warning (amber) = read or repeated (spec §10.3).
+export const LOCATIONS: Record<Location, { where: string; serious: boolean }> = {
+  prompt: { where: 'Typed by the candidate in a prompt', serious: true },
+  tool_input: { where: 'Sent by the agent in a command', serious: true },
+  tool_result: { where: 'Read by the agent from a file or command output', serious: false },
+  claude_text: { where: 'Repeated by the agent in its reply', serious: false },
+  other: { where: 'Found in session metadata', serious: false },
+};
+
+const TOOL_WORDS: Record<string, string> = {
+  Read: 'Read a file', Write: 'Wrote a file', Edit: 'Edited a file', MultiEdit: 'Edited a file',
+  NotebookEdit: 'Edited a notebook', Glob: 'Listed files in', Grep: 'Searched in', Bash: 'Ran a command touching',
+};
+export const toolWords = (tool: string) => TOOL_WORDS[tool] ?? `Used ${tool} on`;
+
+// "5 min ago", "3 h ago", "2 days ago"
+export function timeAgo(iso: string | null): string {
+  if (!iso) return 'never';
+  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return plural(Math.floor(s / 86400), 'day') + ' ago';
+}
+
+export const formatDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+export const formatDateTime = (iso: string) =>
+  new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });

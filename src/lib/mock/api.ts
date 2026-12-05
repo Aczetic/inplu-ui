@@ -1,0 +1,338 @@
+// The in-memory mock behind src/lib/api.ts. Same function names, arguments and return shapes as the
+// backend admin API (spec §7.2, §7.3, §10.5). Data lives in ./data.ts; changes (new invites, revokes,
+// retries) last until the module reloads. Delete this folder once route handlers call the backend.
+
+import { overallScore } from '../rubric';
+import { canRetryReport } from '../stage';
+import type { ActivityEvent, FeedEvent, InviteDetail, InviteRow, ReportRow } from '../types';
+import { INVITES, LOADED_AT, MOCK_IDS, findInvite, makeInvite, pushEvent, type MockInvite } from './data';
+
+// Errors carry the HTTP status, like a real fetch wrapper would.
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+// Pretend network latency (150–300 ms) so loading states are visible.
+const delay = () => new Promise((resolve) => setTimeout(resolve, 150 + Math.random() * 150));
+
+// Return copies so pages can't change the mock data by accident.
+const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+const nowIso = () => new Date().toISOString();
+
+const lastActivityAt = (inv: MockInvite) => inv.events.reduce((latest, e) => (e.at > latest ? e.at : latest), inv.createdAt);
+
+// ---------------------------------------------------------------------------------------------
+// Demo ticker: every 30 seconds after load, one candidate takes their next scripted step, so the
+// live feed and the pages visibly move. A retried evaluation starts after 10 s and finishes after 40 s
+// when the candidate has a report waiting. Runs lazily at the start of every call.
+// ---------------------------------------------------------------------------------------------
+
+const TICK_MS = 30_000;
+const RETRY_START_MS = 10_000;
+const RETRY_DONE_MS = 40_000;
+
+type Step = { id: string; apply: (inv: MockInvite, now: string) => void };
+
+const TICKER_STEPS: Step[] = [
+  {
+    id: MOCK_IDS.henrik, // opens the plugin
+    apply(inv, now) {
+      inv.openedAt = now;
+      pushEvent(inv, 'invite_opened', { pluginVersion: '0.1.0' }, now);
+    },
+  },
+  {
+    id: MOCK_IDS.omar, // accepts the terms
+    apply(inv, now) {
+      inv.status = 'accepted';
+      inv.acceptedAt = now;
+      inv.consents.push({ termsVersion: 'v1', acceptedAt: now, pluginVersion: '0.1.0', ip: '203.0.113.24' });
+      pushEvent(inv, 'terms_accepted', { termsVersion: 'v1', pluginVersion: '0.1.0' }, now);
+    },
+  },
+  {
+    id: MOCK_IDS.dev, // the running report finishes
+    apply(inv, now) {
+      if (inv.reportRow?.status !== 'running') return;
+      finishReport(inv, now);
+    },
+  },
+  {
+    id: MOCK_IDS.jun, // shares a smaller session
+    apply(inv, now) {
+      const s = { sessionId: '1c94e6a2', projectCwd: '/Users/[USER]/interview/checkout-form', receivedAt: now, uploadCount: 1, prompts: 15, subagents: 0, findings: 0, pathFlags: 0 };
+      inv.sessions.push(s);
+      pushEvent(inv, 'upload_stored', { sessionId: s.sessionId, parentSessionId: null, lines: 264, findings: 0, pathFlags: 0, uploadCount: 1 }, now);
+    },
+  },
+  {
+    id: MOCK_IDS.ellen, // the queued report starts
+    apply(inv, now) {
+      if (inv.reportRow?.status !== 'queued') return;
+      inv.reportRow = { ...inv.reportRow, status: 'running', updatedAt: now };
+      pushEvent(inv, 'analysis_started', {}, now);
+    },
+  },
+  {
+    id: MOCK_IDS.omar, // shares a session
+    apply(inv, now) {
+      const s = { sessionId: 'd8b2f417', projectCwd: '/Users/[USER]/interview/alerting', receivedAt: now, uploadCount: 1, prompts: 19, subagents: 0, findings: 1, pathFlags: 0 };
+      inv.sessions.push(s);
+      pushEvent(inv, 'upload_stored', { sessionId: s.sessionId, parentSessionId: null, lines: 340, findings: 1, pathFlags: 0, uploadCount: 1 }, now);
+    },
+  },
+  {
+    id: MOCK_IDS.riley, // submits; the report is queued
+    apply(inv, now) {
+      inv.status = 'completed';
+      inv.completedAt = now;
+      inv.reportRow = { status: 'queued', report: null, error: null, model: null, rubricVersion: 'v2-draft', updatedAt: now };
+      pushEvent(inv, 'submitted', { sessions: inv.sessions.length }, now);
+      pushEvent(inv, 'analysis_queued', {}, now);
+    },
+  },
+  {
+    id: MOCK_IDS.henrik, // accepts the terms
+    apply(inv, now) {
+      inv.status = 'accepted';
+      inv.acceptedAt = now;
+      inv.consents.push({ termsVersion: 'v1', acceptedAt: now, pluginVersion: '0.1.0', ip: '198.51.100.7' });
+      pushEvent(inv, 'terms_accepted', { termsVersion: 'v1', pluginVersion: '0.1.0' }, now);
+    },
+  },
+];
+
+let stepsApplied = 0;
+const retriedAt = new Map<string, number>(); // inviteId -> when the retry was queued
+
+function finishReport(inv: MockInvite, now: string) {
+  if (!inv.reportRow) return;
+  if (!inv.pendingReport) return;
+  const report = { ...inv.pendingReport, generatedAt: now };
+  inv.reportRow = { status: 'done', report, error: null, model: report.model, rubricVersion: report.rubricVersion, updatedAt: now };
+  pushEvent(inv, 'analysis_done', { model: report.model }, now);
+}
+
+function tick() {
+  const now = Date.now();
+  const due = Math.min(TICKER_STEPS.length, Math.floor((now - LOADED_AT) / TICK_MS));
+  while (stepsApplied < due) {
+    const step = TICKER_STEPS[stepsApplied++];
+    const inv = findInvite(step.id);
+    if (inv && inv.status !== 'revoked' && inv.status !== 'expired') step.apply(inv, new Date(LOADED_AT + stepsApplied * TICK_MS).toISOString());
+  }
+  for (const [id, at] of retriedAt) {
+    const inv = findInvite(id);
+    const row = inv?.reportRow;
+    if (!inv || !row) {
+      retriedAt.delete(id);
+      continue;
+    }
+    if (row.status === 'queued' && now - at > RETRY_START_MS) {
+      const startedAt = new Date(at + RETRY_START_MS).toISOString();
+      inv.reportRow = { ...row, status: 'running', updatedAt: startedAt };
+      pushEvent(inv, 'analysis_started', {}, startedAt);
+    }
+    if (inv.reportRow?.status === 'running' && now - at > RETRY_DONE_MS && inv.pendingReport) {
+      finishReport(inv, new Date(at + RETRY_DONE_MS).toISOString());
+      retriedAt.delete(id);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// API
+// ---------------------------------------------------------------------------------------------
+
+function toRow(inv: MockInvite): InviteRow {
+  const row = inv.reportRow;
+  let report: InviteRow['report'] = null;
+  if (row) {
+    report = { status: row.status };
+    if (row.status === 'done' && row.report) {
+      report.secretHygiene = row.report.secretHygiene;
+      report.isolation = row.report.isolation;
+      report.overall = overallScore(row.report.evaluation.scores) ?? undefined;
+    }
+  }
+  return {
+    id: inv.id,
+    code: inv.code,
+    candidateEmail: inv.candidateEmail,
+    candidateName: inv.candidateName,
+    role: inv.role,
+    status: inv.status,
+    createdAt: inv.createdAt,
+    expiresAt: inv.expiresAt,
+    completedAt: inv.completedAt,
+    revokedAt: inv.revokedAt,
+    openedAt: inv.openedAt,
+    acceptedAt: inv.acceptedAt,
+    sessions: inv.sessions.length,
+    lastActivityAt: lastActivityAt(inv),
+    report,
+  };
+}
+
+// GET /admin/invites: newest first.
+export async function listInvites(): Promise<InviteRow[]> {
+  await delay();
+  tick();
+  return clone(INVITES.map(toRow).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+}
+
+// GET /admin/invites/:id (null for an unknown id; the backend answers 404)
+export async function getInvite(id: string): Promise<InviteDetail | null> {
+  await delay();
+  tick();
+  const inv = findInvite(id);
+  if (!inv) return null;
+  // Spread the row, then overwrite its session count and report summary with the detail shapes.
+  return clone({
+    ...toRow(inv),
+    consents: inv.consents,
+    sessions: inv.sessions,
+    report: inv.reportRow ? { status: inv.reportRow.status } : null,
+  });
+}
+
+// GET /admin/invites/:id/events: oldest first.
+export async function listInviteEvents(id: string): Promise<ActivityEvent[]> {
+  await delay();
+  tick();
+  const inv = findInvite(id);
+  if (!inv) return [];
+  return clone([...inv.events].sort((a, b) => Number(a.id) - Number(b.id)) as ActivityEvent[]);
+}
+
+// GET /admin/events?limit&beforeId: newest first. beforeId = the oldest id already shown.
+export async function listEvents({ limit = 50, beforeId }: { limit?: number; beforeId?: string }): Promise<FeedEvent[]> {
+  await delay();
+  tick();
+  const all: FeedEvent[] = INVITES.flatMap((inv) =>
+    inv.events.map((e) => ({ ...(e as ActivityEvent), invite: { id: inv.id, candidateEmail: inv.candidateEmail, role: inv.role } })),
+  );
+  return clone(
+    all
+      .filter((e) => !beforeId || Number(e.id) < Number(beforeId))
+      .sort((a, b) => Number(b.id) - Number(a.id))
+      .slice(0, Math.min(Math.max(limit, 1), 200)),
+  );
+}
+
+// GET /admin/reports/:inviteId (null before the candidate submits; the backend answers 404)
+export async function getReport(inviteId: string): Promise<ReportRow | null> {
+  await delay();
+  tick();
+  const inv = findInvite(inviteId);
+  return inv?.reportRow ? clone(inv.reportRow) : null;
+}
+
+// A new unique code: INV- + 4 + - + 4 from A–Z without I and O, and digits 2–9.
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+function newInviteCode() {
+  const part = () => Array.from({ length: 4 }, () => CODE_ALPHABET[Math.floor(Math.random() * CODE_ALPHABET.length)]).join('');
+  let code: string;
+  do code = `INV-${part()}-${part()}`;
+  while (INVITES.some((inv) => inv.code === code));
+  return code;
+}
+
+function newId() {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = Math.floor(Math.random() * 16);
+    return (c === 'x' ? r : (r % 4) + 8).toString(16);
+  });
+}
+
+// "jane.doe@example.com" -> "Jane Doe"
+const nameFromEmail = (email: string) =>
+  email
+    .split('@')[0]
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// POST /admin/invites, once per email. 400 for an invalid email or a missing role.
+export async function createInvites(input: { emails: string[]; role: string }): Promise<InviteRow[]> {
+  await delay();
+  tick();
+  const role = input.role.trim();
+  const emails = [...new Set(input.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+  if (!role) throw new ApiError(400, 'Enter the role.');
+  if (emails.length === 0) throw new ApiError(400, 'Enter at least one email address.');
+  const bad = emails.find((e) => !EMAIL_PATTERN.test(e));
+  if (bad) throw new ApiError(400, `${bad} isn't a valid email address.`);
+
+  const created = emails.map((email) => {
+    const now = nowIso();
+    const inv = makeInvite({
+      id: newId(),
+      code: newInviteCode(),
+      candidateEmail: email,
+      candidateName: nameFromEmail(email),
+      role,
+      status: 'pending',
+      createdAt: now,
+      events: [],
+    });
+    pushEvent(inv, 'invite_created', { role }, now);
+    INVITES.unshift(inv);
+    return inv;
+  });
+  return clone(created.map(toRow));
+}
+
+// POST /admin/invites/:id/revoke. Revoking twice returns the same answer; 404 unknown, 409 completed.
+export async function revokeInvite(id: string): Promise<{ ok: true; status: 'revoked'; revokedAt: string }> {
+  await delay();
+  tick();
+  const inv = findInvite(id);
+  if (!inv) throw new ApiError(404, 'No candidate with this id.');
+  if (inv.status === 'completed') throw new ApiError(409, "Submitted sessions can't be revoked.");
+  if (inv.status !== 'revoked' || !inv.revokedAt) {
+    inv.status = 'revoked';
+    inv.revokedAt = nowIso();
+    pushEvent(inv, 'invite_revoked', {}, inv.revokedAt);
+  }
+  return { ok: true, status: 'revoked', revokedAt: inv.revokedAt };
+}
+
+// POST /admin/reports/:inviteId/retry. Allowed by canRetryReport(); 404 without a report, 409 otherwise.
+export async function retryReport(inviteId: string): Promise<{ ok: true; status: 'queued' }> {
+  await delay();
+  tick();
+  const inv = findInvite(inviteId);
+  if (!inv?.reportRow) throw new ApiError(404, 'There is no report for this candidate yet.');
+  if (!canRetryReport(inv.reportRow)) throw new ApiError(409, "This evaluation can't be restarted right now.");
+  const now = nowIso();
+  inv.reportRow = { ...inv.reportRow, status: 'queued', report: null, error: null, model: null, updatedAt: now };
+  pushEvent(inv, 'analysis_queued', { retry: true }, now);
+  retriedAt.set(inv.id, Date.now());
+  return { ok: true, status: 'queued' };
+}
+
+// Not in the backend yet: sends the invite email again. 409 once the invite is closed.
+export async function resendInvite(id: string): Promise<{ ok: true }> {
+  await delay();
+  tick();
+  const inv = findInvite(id);
+  if (!inv) throw new ApiError(404, 'No candidate with this id.');
+  const closed: Record<string, string> = {
+    completed: 'This candidate has already submitted.',
+    revoked: 'This invite was revoked.',
+    expired: 'This invite has expired.',
+  };
+  const expired = Date.parse(inv.expiresAt) < Date.now();
+  if (closed[inv.status] || expired) throw new ApiError(409, closed[inv.status] ?? closed.expired);
+  return { ok: true };
+}

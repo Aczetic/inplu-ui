@@ -249,6 +249,7 @@ img, svg { display: block; max-width: 100%; }
 .field__hint { font-size: var(--t-small); color: var(--muted); }
 .field__error { font-size: var(--t-small); color: var(--red); font-weight: 500; }
 .field__error:empty { display: none; }
+p[role="status"]:empty { display: none; }
 .input-code { font-family: var(--font-mono) !important; letter-spacing: .04em; text-transform: uppercase; }
 .input-code::placeholder { text-transform: none; letter-spacing: 0; font-family: var(--font-text); }
 

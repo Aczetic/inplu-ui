@@ -1,60 +1,72 @@
-# Working on eval-ui: guide for coding agents
+# Working on the Inplu web app: guide for coding agents
 
-Read this first, then `README.md` (every file, the mock API, the demo data).
-The backend and its spec live in the `eval-backend` repository: `docs/ARCHITECTURE.md` (§15a describes this UI, §7.2–§7.3 the API it calls, §10.5 the report).
+Read this, then `README.md`. The backend and its spec live in the `eval-backend` repository (`docs/ARCHITECTURE.md`; §7.2–§7.3 are the API this app calls, §10.5 the report).
 
 ## What this is
 
-Two audiences, kept apart:
-- **Public (candidates):** `index.html`. What the plugin does, how to install it, the privacy promises.
-- **Team (hiring team):**
-  - `candidates.html`: the list, new invite, revoke
-  - `candidate.html?id=…`: timeline, report, confidential data, files outside the project, sessions
-  - `activity.html`: live feed
+A Next.js 16 app with three parts:
+- **Public:** the landing page (`/`) and the candidate start page (`/start?code=…`).
+- **Recruiter dashboard:** `/dashboard/*`, with a sidebar.
+- **Sign-in:** `/login`, currently a mock.
 
-All data comes from the mock `api` object in `assets/api.js`, whose shapes match the backend admin API exactly.
+All data comes from `src/lib/api.ts`, backed today by the in-memory mock in `src/lib/mock/`.
 
 ## Get it running
 
-There is nothing to install or build. Open `index.html` or `candidates.html` in a browser (from disk is fine).
+```bash
+npm install
+npm run dev        # http://localhost:3000
+npm run build      # must pass before you hand work back
+npm run lint
+```
 
 ## Rules that must not break
 
-1. **Works from `file://`.** Classic `<script src>` tags only: no ES modules, no `fetch()` of local files, no build step, no CDN scripts. All paths are relative.
-2. **One place for each rule.** Don't duplicate logic in a page:
-   - stage: `inviteStage()` in `assets/common.js`
-   - wording of events and findings: `describeEvent()`, `REJECT_REASONS`, `RULE_NAMES`, `LOCATIONS` in `assets/common.js`
-   - product name: `PRODUCT_NAME` in `assets/common.js`
-   - every data call: the `api` object in `assets/api.js`
-3. **Same shapes as the backend.** When the backend API changes (spec §7.2/§7.3), change `assets/api.js` and its mock data to match, nothing else. When wiring the real API, only `assets/api.js` changes (see README, "Switching to the real API").
-4. **Client-ready.** These pages are shown to clients:
-   - no developer text ("mock", "demo", "v0", spec section numbers, URLs like `api.example.com`)
-   - no AI-sounding copy, no emoji
-   - plain, specific product language
-5. **Privacy in the UI too.** Never show full secrets or invite codes where they aren't needed:
-   - findings show only the masked preview (`sk_****KEY`)
-   - the activity feed has no codes
-6. **Accessible:**
-   - labels on inputs, visible focus, keyboard-usable dialogs
-   - status shown with text, never colour alone
-   - dark mode via `prefers-color-scheme`
-7. **Escape before `innerHTML`.** Use `esc()` from `assets/common.js` for any value that came from data.
+1. **One place for each rule.** Don't duplicate logic in a page:
+   - product name and install commands: `src/lib/brand.ts`
+   - scoring rubric: `src/lib/rubric.ts`, read by every page; change dimensions there
+   - candidate stage and retry rule: `src/lib/stage.ts`
+   - words for every API code (events, errors, secret rules, locations): `src/lib/wording.ts`
+   - every data call: `src/lib/api.ts`
+2. **Same shapes as the backend.** `src/lib/types.ts` mirrors the admin API. When the backend changes, change the types and the mock together. Wiring the real API means changing only `src/lib/api.ts` (through route handlers, so the admin key stays server-side).
+3. **Recruiters never see prompts.** Show the analysis, scores, findings (masked previews only) and counts; never transcript text.
+4. **Plain, human copy.** No AI-sounding phrasing, no hype words (seamless, unlock, empower, leverage, delve, cutting-edge), no emoji. Privacy claims must match what the backend actually does (spec §1, §9, §11).
+5. **Theme tokens only.** Colours come from `globals.css` (neutral greys, plus `success`/`warning`/`danger`/`info` for meaning). Everything must work in light and dark, and at 390 px wide. Status is never shown by colour alone.
+6. **Motion is decoration.** Use `motion/react` sparingly, keep it subtle, and respect reduced motion.
 
-## Verify a change
+## Layout
 
-```bash
-node --check assets/api.js && node --check assets/common.js
 ```
-
-Then open each page you touched at a desktop width and at phone width (about 390 px). For a candidate change, click from `candidates.html` into `candidate.html` and back.
-
-**Design checks (optional).** The `design-taste-frontend` skill is installed in `.claude/skills/`. Its local checks may be used:
-- `scripts/shoot.mjs` for screenshots
-- `consistency.mjs`, `copy-lint.mjs`, `gate.mjs`, `perf.mjs`
-
-Don't run `photos.mjs` or `icons.mjs`: they download from the internet, and these pages use no external images. Working files go in `.taste-skill/`, which is ignored by git.
+src/app/(marketing)/      landing page and /start (candidate)
+src/app/(app)/dashboard/  recruiter dashboard (sidebar layout, pages)
+src/app/login/            sign-in (mock)
+src/components/ui/        shadcn components (generated; change only through the shadcn CLI)
+src/components/{marketing,dashboard,candidate}/  page components
+src/lib/                  brand, types, rubric, stage, wording, api, mock/
+legacy/                   the previous plain-HTML UI, kept for reference
+```
 
 ## Known gaps
 
-- **Authentication.** The admin API takes an `X-Admin-Key` header, which must never be shipped to a browser. Before the UI talks to the real backend, the team needs a login (or a small server-side proxy that adds the key).
-- **Report endpoints** (`GET /admin/reports/:inviteId`, retry) are being built in backend milestone 5. The mock already has their shape.
+- **No real auth.** `/login` is a mock.
+- **No real data.** The mock stands in until the backend is deployed and route handlers proxy the admin API.
+- **Invite emails** (Brevo) aren't sent yet.
+- **Plugin naming:** the plugin download URL and the `example-org` marketplace are placeholders, and the plugin itself is still named `interview-eval` in the `claude-plugins` repo; rename it to match `PLUGIN` in brand.ts before publishing.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

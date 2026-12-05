@@ -1,0 +1,113 @@
+// Shapes of the backend admin API (eval-backend docs/ARCHITECTURE.md §7.2, §7.3, §10.5).
+// The mock (src/lib/mock) returns exactly these, so switching to the real API changes nothing else.
+
+import type { DimensionId } from './rubric';
+
+export type InviteStatus = 'pending' | 'accepted' | 'completed' | 'expired' | 'revoked';
+export type ReportStatus = 'queued' | 'running' | 'done' | 'failed';
+export type SecretHygiene = 'green' | 'amber' | 'red';
+export type Isolation = 'respected' | 'violated';
+export type Location = 'prompt' | 'tool_input' | 'tool_result' | 'claude_text' | 'other';
+
+// GET /admin/invites: one row per candidate, newest first.
+export type InviteRow = {
+  id: string;
+  code: string;
+  candidateEmail: string;
+  candidateName?: string; // UI-only for now: the backend stores the email; names come with the invite upload later
+  role: string;
+  status: InviteStatus;
+  createdAt: string;
+  expiresAt: string;
+  completedAt: string | null;
+  revokedAt: string | null;
+  openedAt: string | null; // first time the plugin checked the invite
+  acceptedAt: string | null; // current terms accepted
+  sessions: number;
+  lastActivityAt: string | null;
+  report: { status: ReportStatus; secretHygiene?: SecretHygiene; isolation?: Isolation; overall?: number } | null;
+};
+
+export type Consent = { termsVersion: string; acceptedAt: string; pluginVersion: string | null; ip: string | null };
+
+export type SessionSummary = {
+  sessionId: string;
+  projectCwd: string; // username already redacted, e.g. /Users/[USER]/interview/app
+  receivedAt: string;
+  uploadCount: number;
+  prompts: number;
+  subagents: number;
+  findings: number;
+  pathFlags: number;
+};
+
+// GET /admin/invites/:id
+export type InviteDetail = Omit<InviteRow, 'sessions' | 'report'> & {
+  consents: Consent[];
+  sessions: SessionSummary[];
+  report: { status: ReportStatus } | null;
+};
+
+export type EventKind =
+  | 'invite_created'
+  | 'invite_opened'
+  | 'terms_accepted'
+  | 'upload_stored'
+  | 'upload_rejected'
+  | 'submitted'
+  | 'analysis_queued'
+  | 'analysis_started'
+  | 'analysis_done'
+  | 'analysis_failed'
+  | 'invite_revoked';
+
+// GET /admin/invites/:id/events (oldest first). `detail` is metadata only, never content.
+export type ActivityEvent = { id: string; at: string; kind: EventKind; detail: Record<string, unknown> };
+// GET /admin/events (newest first)
+export type FeedEvent = ActivityEvent & { invite: { id: string; candidateEmail: string; role: string } };
+
+export type Stats = {
+  prompts: number;
+  toolCalls: Record<string, number>;
+  firstTs: string | null;
+  lastTs: string | null;
+  durationMin: number;
+};
+
+export type Evaluation = {
+  summary: string;
+  scores: Partial<Record<DimensionId, number>>; // 1–5 per rubric dimension
+  secretHygieneNote: string;
+  isolationNote: string;
+  // Pointers into the sessions, never prompt text: recruiters see the analysis, not the prompts.
+  evidence: { transcript: number; turn: number; dimension: DimensionId | 'secretHygiene' | 'isolation'; why: string }[];
+  followUpQuestions: string[];
+};
+
+export type Finding = { transcript: number; turn: number; ruleId: string; location: Location; preview: string };
+export type PathFlag = { transcript: number; turn: number; tool: string; path: string };
+
+// The stored report (§10.5).
+export type Report = {
+  inviteId: string;
+  transcripts: { index: number; sessionId: string; projectCwd: string; stats: Stats }[];
+  secretHygiene: SecretHygiene;
+  isolation: Isolation;
+  findings: Finding[];
+  pathFlags: PathFlag[];
+  evaluation: Evaluation;
+  model: string;
+  rubricVersion: string;
+  condenseLevel: number;
+  generatedAt: string;
+};
+
+// GET /admin/reports/:inviteId. `error` is an error class, never a message.
+export type ReportRow = {
+  status: ReportStatus;
+  report: Report | null;
+  error: string | null;
+  model: string | null;
+  rubricVersion: string | null;
+  updatedAt: string;
+};

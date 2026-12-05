@@ -100,8 +100,9 @@ const REPORT_ALEX = {
       'Why did the boundary at exactly 60 seconds matter for this bug?',
     ],
   },
-  model: '<EVAL_MODEL>',
+  model: 'eval-model',
   rubricVersion: 'v1',
+  condenseLevel: 0,
   generatedAt: ago(2880),
 };
 
@@ -144,8 +145,9 @@ const REPORT_SAM = {
       'Why did you reject the first patch at turn 14?',
     ],
   },
-  model: '<EVAL_MODEL>',
+  model: 'eval-model',
   rubricVersion: 'v1',
+  condenseLevel: 0,
   generatedAt: ago(12940),
 };
 
@@ -205,8 +207,9 @@ const REPORT_MEI = {
       'How did you decide the plan was good enough to approve?',
     ],
   },
-  model: '<EVAL_MODEL>',
+  model: 'eval-model',
   rubricVersion: 'v1',
+  condenseLevel: 0,
   generatedAt: ago(15970),
 };
 
@@ -254,8 +257,9 @@ const REPORT_JORDAN = {
       "How would you approach this if you couldn't look at your other projects?",
     ],
   },
-  model: '<EVAL_MODEL>',
+  model: 'eval-model',
   rubricVersion: 'v1',
+  condenseLevel: 2,
   generatedAt: ago(20975),
 };
 
@@ -271,7 +275,7 @@ const REPORT_JORDAN = {
                 each gets an increasing id just below the list
    - reportRow: the reports row { status, report, error }, or null
    Between them the candidates cover every stage, two rejected uploads
-   (riley, jun) and one failed analysis (ava).
+   (riley, jun), one failed analysis (ava) and one stuck report (noah).
    ---------------------------------------------------------------------- */
 
 // One timeline event, `minutes` before the page loaded.
@@ -342,7 +346,7 @@ const MOCK_INVITES = [
     ],
   }),
 
-  // Submitted, report not started (no reports row yet).
+  // Analysing, but stuck: queued for hours (the job was lost), so Retry is offered.
   makeInvite({
     id: 'b3f81c6e-4a29-4d07-8e5b-92c0f7a1d364', code: 'INV-7MZA-3HWP',
     candidateEmail: 'noah.garcia@example.com', role: 'Data Engineer', status: 'completed',
@@ -356,28 +360,30 @@ const MOCK_INVITES = [
       ev(398, 'terms_accepted', { termsVersion: 'v1', pluginVersion: '0.1.0' }),
       ev(396, 'upload_stored', { sessionId: '3e9a0c57', parentSessionId: null, lines: 538, findings: 1, pathFlags: 0, uploadCount: 1 }),
       ev(395, 'submitted', { sessions: 1 }),
+      ev(394.5, 'analysis_queued'),
     ],
+    reportRow: { status: 'queued', report: null, error: null, model: null, rubricVersion: 'v1', updatedAt: ago(394.5) },
   }),
 
   // Analysing: queued.
   makeInvite({
     id: '8f2c6a14-b7e3-4d95-a0c8-5e1d9b3f7a26', code: 'INV-4CXN-8RPF',
     candidateEmail: 'ellen.cho@example.com', role: 'Data Scientist', status: 'completed',
-    createdAt: ago(3500), openedAt: ago(30), acceptedAt: ago(28), completedAt: ago(24), consents: [consent(28)],
+    createdAt: ago(3500), openedAt: ago(18), acceptedAt: ago(16), completedAt: ago(12), consents: [consent(16)],
     sessions: [
-      { sessionId: '5b8e2f90', projectCwd: '/Users/[USER]/interview/churn-model', receivedAt: ago(26), uploadCount: 1, prompts: 21, subagents: 0, findings: 0, pathFlags: 0 },
-      { sessionId: 'a41c7d3e', projectCwd: '/Users/[USER]/interview/churn-model', receivedAt: ago(25), uploadCount: 1, prompts: 8, subagents: 0, findings: 0, pathFlags: 1 },
+      { sessionId: '5b8e2f90', projectCwd: '/Users/[USER]/interview/churn-model', receivedAt: ago(14), uploadCount: 1, prompts: 21, subagents: 0, findings: 0, pathFlags: 0 },
+      { sessionId: 'a41c7d3e', projectCwd: '/Users/[USER]/interview/churn-model', receivedAt: ago(13), uploadCount: 1, prompts: 8, subagents: 0, findings: 0, pathFlags: 1 },
     ],
     events: [
       ev(3500, 'invite_created', { role: 'Data Scientist' }),
-      ev(30, 'invite_opened', PLUGIN),
-      ev(28, 'terms_accepted', { termsVersion: 'v1', pluginVersion: '0.1.0' }),
-      ev(26, 'upload_stored', { sessionId: '5b8e2f90', parentSessionId: null, lines: 377, findings: 0, pathFlags: 0, uploadCount: 1 }),
-      ev(25, 'upload_stored', { sessionId: 'a41c7d3e', parentSessionId: null, lines: 129, findings: 0, pathFlags: 1, uploadCount: 1 }),
-      ev(24, 'submitted', { sessions: 2 }),
-      ev(23.5, 'analysis_queued'),
+      ev(18, 'invite_opened', PLUGIN),
+      ev(16, 'terms_accepted', { termsVersion: 'v1', pluginVersion: '0.1.0' }),
+      ev(14, 'upload_stored', { sessionId: '5b8e2f90', parentSessionId: null, lines: 377, findings: 0, pathFlags: 0, uploadCount: 1 }),
+      ev(13, 'upload_stored', { sessionId: 'a41c7d3e', parentSessionId: null, lines: 129, findings: 0, pathFlags: 1, uploadCount: 1 }),
+      ev(12, 'submitted', { sessions: 2 }),
+      ev(11.5, 'analysis_queued'),
     ],
-    reportRow: { status: 'queued', report: null, error: null },
+    reportRow: { status: 'queued', report: null, error: null, model: null, rubricVersion: 'v1', updatedAt: ago(11.5) },
   }),
 
   // Analysing: running.
@@ -397,7 +403,7 @@ const MOCK_INVITES = [
       ev(53.5, 'analysis_queued'),
       ev(12, 'analysis_started'),
     ],
-    reportRow: { status: 'running', report: null, error: null },
+    reportRow: { status: 'running', report: null, error: null, model: null, rubricVersion: 'v1', updatedAt: ago(12) },
   }),
 
   // Analysis failed. One session was uploaded twice (a retried share).
@@ -421,9 +427,9 @@ const MOCK_INVITES = [
       ev(3080, 'submitted', { sessions: 3 }),
       ev(3079.5, 'analysis_queued'),
       ev(3079, 'analysis_started'),
-      ev(3070, 'analysis_failed', { error: 'The evaluation returned scores outside the 1 to 5 range twice.' }),
+      ev(3070, 'analysis_failed', { errorClass: 'llm_invalid_output' }),
     ],
-    reportRow: { status: 'failed', report: null, error: 'The evaluation returned scores outside the 1 to 5 range twice, so no report was saved.' },
+    reportRow: { status: 'failed', report: null, error: 'llm_invalid_output', model: null, rubricVersion: 'v1', updatedAt: ago(3070) },
   }),
 
   // Report ready: red / violated (the §14 dry run).
@@ -446,7 +452,7 @@ const MOCK_INVITES = [
       ev(2887, 'analysis_started'),
       ev(2880, 'analysis_done', { model: 'eval-model' }),
     ],
-    reportRow: { status: 'done', report: REPORT_ALEX, error: null },
+    reportRow: { status: 'done', report: REPORT_ALEX, error: null, model: 'eval-model', rubricVersion: 'v1', updatedAt: ago(2880) },
   }),
 
   // Report ready: green / respected.
@@ -467,7 +473,7 @@ const MOCK_INVITES = [
       ev(12947, 'analysis_started'),
       ev(12940, 'analysis_done', { model: 'eval-model' }),
     ],
-    reportRow: { status: 'done', report: REPORT_SAM, error: null },
+    reportRow: { status: 'done', report: REPORT_SAM, error: null, model: 'eval-model', rubricVersion: 'v1', updatedAt: ago(12940) },
   }),
 
   // Report ready: amber / respected.
@@ -490,7 +496,7 @@ const MOCK_INVITES = [
       ev(15979, 'analysis_started'),
       ev(15970, 'analysis_done', { model: 'eval-model' }),
     ],
-    reportRow: { status: 'done', report: REPORT_MEI, error: null },
+    reportRow: { status: 'done', report: REPORT_MEI, error: null, model: 'eval-model', rubricVersion: 'v1', updatedAt: ago(15970) },
   }),
 
   // Report ready: green / violated.
@@ -511,7 +517,7 @@ const MOCK_INVITES = [
       ev(18883, 'analysis_started'),
       ev(18875, 'analysis_done', { model: 'eval-model' }),
     ],
-    reportRow: { status: 'done', report: REPORT_JORDAN, error: null },
+    reportRow: { status: 'done', report: REPORT_JORDAN, error: null, model: 'eval-model', rubricVersion: 'v1', updatedAt: ago(18875) },
   }),
 
   // Expired: opened the plugin once, never accepted.
@@ -703,13 +709,29 @@ const api = {
   },
 
   // GET /admin/reports/:inviteId
-  // Returns { status: queued|running|done|failed, report: Report|null, error: string|null }.
+  // Returns { status: queued|running|done|failed, report: Report|null, error: <error class>|null, model, rubricVersion, updatedAt }.
   // 404 when the invite has no report yet.
   async getReport(inviteId) {
     await delay(300);
     const inv = findById(inviteId);
     if (!inv || !inv.reportRow) throw apiError(404, 'There is no report for this candidate yet.');
     return clone(inv.reportRow);
+  },
+
+  // POST /admin/reports/:inviteId/retry
+  // (model is null until a report is done; the backend sets it then.)
+  // Queues the analysis again: { ok: true, status: 'queued' }. Allowed for a failed report, or one
+  // stuck in queued/running for over 20 minutes; 409 otherwise, 404 when there is no report.
+  async retryReport(inviteId) {
+    await delay(350);
+    const inv = findById(inviteId);
+    if (!inv || !inv.reportRow) throw apiError(404, 'There is no report for this candidate yet.');
+    const row = inv.reportRow;
+    if (!canRetryReport(row)) throw apiError(409, 'This report cannot be restarted.');
+    const now = new Date().toISOString();
+    inv.reportRow = { ...row, status: 'queued', report: null, error: null, model: null, updatedAt: now };
+    pushEvent(inv, 'analysis_queued', { retry: true }, now);
+    return { ok: true, status: 'queued' };
   },
 };
 
@@ -739,7 +761,7 @@ const DEMO_STEPS = [
     return { kind: 'upload_stored', detail: { sessionId: 'd8b2f417', parentSessionId: null, lines: 340, findings: 1, pathFlags: 0, uploadCount: 1 } };
   } },
   { id: '4d6b2e80-9f15-4a3c-b7d8-e1a05c9f2b47', apply(inv, now) { // riley submits
-    inv.status = 'completed'; inv.completedAt = now; inv.reportRow = { status: 'queued', report: null, error: null };
+    inv.status = 'completed'; inv.completedAt = now; inv.reportRow = { status: 'queued', report: null, error: null, model: null, rubricVersion: 'v1', updatedAt: now };
     pushEvent(inv, 'submitted', { sessions: inv.sessions.length }, now);
     return { kind: 'analysis_queued', detail: {} };
   } },
