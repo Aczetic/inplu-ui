@@ -10,14 +10,14 @@ export function SiteFooter() {
         <div className="space-y-3">
           <Wordmark />
           <p className="max-w-xs text-sm text-muted-foreground">
-            Hiring signal from how engineers work with coding agents, taken from sessions candidates choose to share.
+            We help companies screen and hire engineers by looking at real work they’ve already done with coding agents.
           </p>
         </div>
         <FooterColumn title="Product" links={NAV_LINKS} />
         <FooterColumn
           title="Get started"
           links={[
-            { href: '/start', label: 'Candidate start page' },
+            { href: '/start', label: 'Downloads page' },
             { href: '/login', label: 'Sign in' },
             { href: `mailto:${SUPPORT_EMAIL}`, label: 'Contact us' },
           ]}

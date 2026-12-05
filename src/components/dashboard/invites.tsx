@@ -207,7 +207,7 @@ function InviteForm({ invites, onCreated }: { invites: InviteRow[]; onCreated: (
         <div className="flex gap-2.5 rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
           <p>
-            Each candidate gets an email with their invite code and a link to the start page, which explains how to install the plugin and choose which
+            Each candidate gets an email with their invite code and a link to the downloads page, which explains how to install the plugin and choose which
             sessions to share.
           </p>
         </div>
@@ -296,7 +296,7 @@ function Created({ rows, names, onMore }: { rows: InviteRow[]; names: Record<str
           <div>
             <h2 className="font-medium">{plural(rows.length, 'invite')} sent</h2>
             <p className="text-sm text-muted-foreground">
-              Each candidate has an email with their code and a link to the start page. The codes are below if you need to share one another way.
+              Each candidate has an email with their code and a link to the downloads page. The codes are below if you need to share one another way.
             </p>
           </div>
         </div>

@@ -1,125 +1,68 @@
-import { Ban, Check, ShieldCheck } from 'lucide-react';
+// Downloads page for candidates, reached from the invite email (/start?code=…). The candidate picks the coding
+// agent they use and goes to its guide; the invite code travels along in the link. Tools without a
+// guide yet show as coming soon. The list lives in PLATFORMS (src/lib/brand.ts).
+import { ArrowRight } from 'lucide-react';
 import type { Metadata } from 'next';
-import { Suspense } from 'react';
-import { CheckList } from '@/components/marketing/check-list';
-import { FaqList, type FaqItem } from '@/components/marketing/faq-list';
+import { CodeLink } from '@/components/marketing/code-link';
 import { Reveal } from '@/components/marketing/reveal';
-import { StartFlowFallback, StartFlowFromUrl } from '@/components/marketing/start-flow';
-import { PRODUCT_NAME, SUPPORT_EMAIL } from '@/lib/brand';
+import { PLATFORMS, PRODUCT_NAME, SUPPORT_EMAIL } from '@/lib/brand';
 
 export const metadata: Metadata = {
-  title: 'Share your Claude Code sessions',
-  description: `Install the ${PRODUCT_NAME} plugin with your invite code and choose which Claude Code sessions to share.`,
+  title: 'Share your coding sessions',
+  description: `Choose the coding agent you use and share past sessions with ${PRODUCT_NAME}.`,
   robots: { index: false },
 };
-
-const FAQ: FaqItem[] = [
-  {
-    question: 'Is this a test?',
-    answer: 'No. There is nothing to build or solve. You share work you have already done with Claude Code.',
-  },
-  {
-    question: 'Will the hiring team read my prompts?',
-    answer: 'No. They see an analysis of how you worked and some follow-up questions. Not your prompts.',
-  },
-  {
-    question: 'Can I choose which sessions to share?',
-    answer: 'Yes. You can share all of them or go through them one by one. Sessions you don’t pick are never uploaded.',
-  },
-  {
-    question: 'What if a session contains a secret?',
-    answer:
-      'It is removed before anything is saved, and the secret itself is never shown to anyone.',
-  },
-  {
-    question: 'What if a session can’t be cleaned?',
-    answer: 'It is refused and discarded. Nothing from it is kept.',
-  },
-  {
-    question: 'How long is my data kept?',
-    answer: 'Raw transcripts are never stored. Cleaned sessions are kept for a set retention period after you submit, then deleted.',
-  },
-];
 
 export default function StartPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 pt-14 pb-24 sm:px-6 sm:pt-20">
       <Reveal>
         <p className="text-base font-medium text-muted-foreground">For candidates</p>
-        <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">Share how you work with Claude Code.</h1>
+        <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">Share how you work with coding agents.</h1>
         <p className="mt-5 text-lg text-pretty text-muted-foreground">
-          A hiring team invited you to share a few of your past Claude Code sessions. They’ll see an analysis of how you work, not your
-          prompts. You choose what to share, and you can stop at any point before you submit.
+          A hiring team invited you to share a few of your past coding-agent sessions. They’ll see an analysis of how you work, not your
+          prompts. Start by choosing the tool you use.
         </p>
       </Reveal>
 
-      <div className="mt-12">
-        <Suspense fallback={<StartFlowFallback />}>
-          <StartFlowFromUrl />
-        </Suspense>
-      </div>
-
-      <section aria-labelledby="shared-title" className="mt-20">
-        <Reveal>
-          <h2 id="shared-title" className="text-2xl font-semibold tracking-tight">
-            What gets shared and what doesn’t
-          </h2>
-        </Reveal>
-        <div className="mt-6 grid gap-4 sm:grid-cols-2">
-          <Reveal className="h-full">
-            <div className="h-full rounded-2xl border bg-card p-6">
-              <h3 className="flex items-center gap-2 font-medium">
-                <ShieldCheck aria-hidden className="size-4" />
-                Shared, after cleaning
-              </h3>
-              <CheckList
-                className="mt-5"
-                icon={Check}
-                items={[
-                  'The sessions you pick, and nothing else.',
-                  'What happened in them: your requests, the agent’s replies, and what it ran and changed.',
-                  'All of it with secrets and personal details like usernames removed before it is saved.',
-                ]}
-              />
-            </div>
-          </Reveal>
-          <Reveal delay={0.08} className="h-full">
-            <div className="h-full rounded-2xl border bg-card p-6">
-              <h3 className="flex items-center gap-2 font-medium">
-                <Ban aria-hidden className="size-4" />
-                Not shared
-              </h3>
-              <CheckList
-                className="mt-5"
-                icon={Ban}
-                items={[
-                  'Sessions you don’t pick.',
-                  'The session you run the share command in.',
-                  'Secrets: API keys, passwords, tokens, private keys.',
-                  'Raw transcripts. They are never stored.',
-                  'Your prompts, with the hiring team. They see the analysis only.',
-                ]}
-              />
-            </div>
-          </Reveal>
-        </div>
-      </section>
-
-      <section aria-labelledby="start-faq-title" className="mt-20">
-        <Reveal>
-          <h2 id="start-faq-title" className="text-2xl font-semibold tracking-tight">
-            Questions
-          </h2>
-        </Reveal>
-        <Reveal delay={0.05}>
-          <FaqList items={FAQ} className="mt-6" />
-        </Reveal>
-        <p className="mt-8 text-sm text-muted-foreground">
-          Something else? Write to{' '}
+      <section aria-labelledby="platform-title" className="mt-12">
+        <h2 id="platform-title" className="text-sm font-medium">
+          Which coding agent do you use?
+        </h2>
+        <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+          {PLATFORMS.map((p, i) => (
+            <Reveal key={p.id} delay={i * 0.04} className="h-full">
+              <li className="h-full">
+                {p.path ? (
+                  <CodeLink
+                    href={p.path}
+                    className="group flex h-full items-center justify-between gap-3 rounded-2xl border bg-card p-5 transition-[transform,box-shadow,border-color] duration-300 hover:-translate-y-0.5 hover:border-foreground/30 hover:shadow-[0_16px_32px_-20px_rgb(0_0_0/0.25)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  >
+                    <span>
+                      <span className="block font-medium">{p.name}</span>
+                      <span className="mt-0.5 block text-sm text-muted-foreground">Available</span>
+                    </span>
+                    <ArrowRight aria-hidden className="size-4 text-muted-foreground transition-transform duration-300 group-hover:translate-x-0.5 group-hover:text-foreground" />
+                  </CodeLink>
+                ) : (
+                  <div aria-disabled className="flex h-full items-center justify-between gap-3 rounded-2xl border border-dashed p-5">
+                    <span>
+                      <span className="block font-medium text-muted-foreground">{p.name}</span>
+                      <span className="mt-0.5 block text-sm text-muted-foreground">Support coming soon</span>
+                    </span>
+                    <span className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground">Soon</span>
+                  </div>
+                )}
+              </li>
+            </Reveal>
+          ))}
+        </ul>
+        <p className="mt-6 text-sm text-pretty text-muted-foreground">
+          Use a tool that isn’t ready yet? Write to{' '}
           <a href={`mailto:${SUPPORT_EMAIL}`} className="text-foreground underline underline-offset-4">
             {SUPPORT_EMAIL}
-          </a>
-          .
+          </a>{' '}
+          and tell us which one, so we can let the hiring team know.
         </p>
       </section>
     </div>

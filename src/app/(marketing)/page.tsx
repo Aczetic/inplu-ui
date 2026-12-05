@@ -15,7 +15,7 @@ import { CATEGORIES, COMPUTED_CHECKS, DIMENSIONS, type CategoryId } from '@/lib/
 export const metadata: Metadata = {
   title: { absolute: `${PRODUCT_NAME}: ${PRODUCT_TAGLINE}` },
   description:
-    'See how candidates work with coding agents, from real Claude Code sessions they choose to share. For pre-screening and hiring decisions.',
+    'See how candidates work with coding agents, from real coding-agent sessions they choose to share. For pre-screening and hiring decisions.',
 };
 
 const DEMO_MAILTO = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`${PRODUCT_NAME} demo`)}`;
@@ -29,7 +29,7 @@ const STEPS = [
   {
     icon: ListChecks,
     title: 'They pick sessions to share',
-    body: 'The candidate installs one Claude Code plugin and chooses which past sessions to share. Nothing is shared unless they pick it.',
+    body: 'The candidate picks the coding agent they use, installs one plugin and chooses which past sessions to share. Nothing is shared unless they pick it.',
   },
   {
     icon: FileChartColumn,
@@ -54,7 +54,7 @@ const FAQ: FaqItem[] = [
   {
     question: 'What does the candidate have to do?',
     answer:
-      'Install one Claude Code plugin with the invite code from their email, start a new session, run one command and pick the sessions to share. There is no task to complete and nothing extra to write.',
+      'Open the link in their invite email, pick the coding agent they use, install one plugin with their invite code, start a new session, run one command and pick the sessions to share. There is no task to complete and nothing extra to write.',
   },
   {
     question: 'Can a candidate game it?',
@@ -63,7 +63,7 @@ const FAQ: FaqItem[] = [
   },
   {
     question: 'Which tools do you support?',
-    answer: 'Claude Code, today. Candidates share their past Claude Code sessions through one plugin.',
+    answer: 'Claude Code today. Codex CLI, Cursor, Gemini CLI and GitHub Copilot are coming soon.',
   },
   {
     question: 'Do you see our candidates’ code?',
@@ -114,7 +114,7 @@ function Hero() {
             See how candidates really work with coding agents.
           </h1>
           <p className="mt-6 max-w-xl text-lg text-pretty text-muted-foreground">
-            Candidates share past Claude Code sessions they pick themselves. You get a report on how they frame problems, question the agent and
+            Candidates share past sessions from their coding agent, picked by them. You get a report on how they frame problems, question the agent and
             check their work. Use it to decide who to interview, or who to hire.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">

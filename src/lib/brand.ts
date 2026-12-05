@@ -17,3 +17,15 @@ export const installCommands = (inviteCode = 'INV-XXXX-XXXX') => [
   `claude plugin marketplace add ${PLUGIN.marketplace}`,
   `claude plugin install ${PLUGIN.name}@${PLUGIN.marketplaceName} --config invite_code=${inviteCode}`,
 ];
+
+// Coding agents a candidate can share sessions from. The start page lists them; only those with a
+// `path` have a guide today, the rest show as coming soon. Add a guide page and a path to enable one.
+export type Platform = { id: string; name: string; path?: string };
+
+export const PLATFORMS: Platform[] = [
+  { id: 'claude-code', name: 'Claude Code', path: '/start/claude-code' },
+  { id: 'codex', name: 'Codex CLI' },
+  { id: 'cursor', name: 'Cursor' },
+  { id: 'gemini-cli', name: 'Gemini CLI' },
+  { id: 'copilot', name: 'GitHub Copilot' },
+];

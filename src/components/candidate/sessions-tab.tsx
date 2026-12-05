@@ -12,7 +12,7 @@ export function SessionsTab({ sessions, report }: { sessions: SessionSummary[]; 
   if (sessions.length === 0) {
     return (
       <EmptyState icon={<Inbox />} title="No sessions shared yet" className="rounded-xl border border-dashed">
-        Sessions appear here as the candidate shares them from Claude Code.
+        Sessions appear here as the candidate shares them.
       </EmptyState>
     );
   }

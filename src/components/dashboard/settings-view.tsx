@@ -108,7 +108,7 @@ export function SettingsView() {
       <PageHeader title="Settings" description="Your company, your team and how invites behave." />
 
       <div className="mt-4 rounded-xl border bg-card px-4 sm:px-6">
-        <Section title="Company profile" description="Shown to candidates in their invite email and on the start page." onSave={() => saved('Company profile')}>
+        <Section title="Company profile" description="Shown to candidates in their invite email and on the downloads page." onSave={() => saved('Company profile')}>
           <Field id="company-name" label="Company name">
             <Input id="company-name" value={company.name} onChange={(e) => setCompany({ ...company, name: e.target.value })} />
           </Field>
