@@ -14,27 +14,20 @@ export const TONE_DOT: Record<Tone, string> = {
   red: 'bg-danger',
 };
 
-const TONE_BADGE: Record<Tone, string> = {
-  neutral: 'bg-muted/60 border-border',
-  blue: 'bg-info/10 border-info/25',
-  green: 'bg-success/10 border-success/25',
-  amber: 'bg-warning/10 border-warning/30',
-  red: 'bg-danger/10 border-danger/25',
-};
 
 export function StatusBadge({ tone, children, title, className, pulse }: { tone: Tone; children: React.ReactNode; title?: string; className?: string; pulse?: boolean }) {
   return (
     <span
       title={title}
       className={cn(
-        'inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full border px-2 text-xs font-medium whitespace-nowrap text-foreground/85',
-        TONE_BADGE[tone],
+        // A squared tag with a small coloured marker; the text carries the meaning, colour backs it up.
+        'inline-flex h-5 shrink-0 items-center gap-1.5 rounded-[5px] border bg-background/60 px-1.5 text-xs font-medium whitespace-nowrap text-foreground/85',
         className,
       )}
     >
       <span className="relative flex size-1.5" aria-hidden>
-        {pulse && <span className={cn('absolute inline-flex size-full animate-ping rounded-full opacity-60', TONE_DOT[tone])} />}
-        <span className={cn('relative inline-flex size-1.5 rounded-full', TONE_DOT[tone])} />
+        {pulse && <span className={cn('absolute inline-flex size-full animate-ping rounded-[2px] opacity-60', TONE_DOT[tone])} />}
+        <span className={cn('relative inline-flex size-1.5 rounded-[2px]', TONE_DOT[tone])} />
       </span>
       {children}
     </span>

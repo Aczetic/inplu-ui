@@ -18,8 +18,9 @@ export const DEMO_OVERALL = overallScore(DEMO_SCORES) ?? 0;
 export const DEMO_FOLLOW_UP =
   'Tests were often run only at the end of a change. How would you check a fix for an intermittent failure before you merge it?';
 
-// The hero card cycles through these made-up candidates, strong and weak, so visitors see what both
-// kinds of report look like. Badges follow the computed checks: secret hygiene and isolation.
+// The hero card cycles through these made-up candidates. Real people are uneven, so each profile has
+// clear strengths and weak spots rather than being good, average or bad across the board.
+// Badges follow the two computed checks: handling secrets and staying in the project.
 export type HeroProfile = {
   name: string;
   initials: string;
@@ -29,67 +30,31 @@ export type HeroProfile = {
   isolation: 'respected' | 'violated';
 };
 
+// Score order in each profile: problemFraming, contextAndConstraints, rootCauseReasoning, criticalReview,
+// codebaseNavigation, verification, scopeControl, direction, understanding.
+const scores = (...s: number[]): Record<DimensionId, number> => ({
+  problemFraming: s[0],
+  contextAndConstraints: s[1],
+  rootCauseReasoning: s[2],
+  criticalReview: s[3],
+  codebaseNavigation: s[4],
+  verification: s[5],
+  scopeControl: s[6],
+  direction: s[7],
+  understanding: s[8],
+});
+
 export const HERO_PROFILES: HeroProfile[] = [
-  {
-    name: 'Jordan Reyes',
-    initials: 'JR',
-    sessions: 4,
-    scores: DEMO_SCORES,
-    secretHygiene: 'green',
-    isolation: 'respected',
-  },
-  {
-    name: 'Sam Okafor',
-    initials: 'SO',
-    sessions: 2,
-    scores: {
-      problemFraming: 1.5,
-      contextAndConstraints: 2,
-      rootCauseReasoning: 1.5,
-      criticalReview: 1,
-      codebaseNavigation: 2.5,
-      verification: 1.5,
-      scopeControl: 2,
-      direction: 1.5,
-      understanding: 1.5,
-    },
-    secretHygiene: 'red',
-    isolation: 'violated',
-  },
-  {
-    name: 'Mei Lin',
-    initials: 'ML',
-    sessions: 3,
-    scores: {
-      problemFraming: 3.5,
-      contextAndConstraints: 3,
-      rootCauseReasoning: 3,
-      criticalReview: 2.5,
-      codebaseNavigation: 3.5,
-      verification: 3,
-      scopeControl: 3.5,
-      direction: 3,
-      understanding: 3,
-    },
-    secretHygiene: 'amber',
-    isolation: 'respected',
-  },
-  {
-    name: 'Alex Kim',
-    initials: 'AK',
-    sessions: 5,
-    scores: {
-      problemFraming: 4.5,
-      contextAndConstraints: 4,
-      rootCauseReasoning: 5,
-      criticalReview: 4.5,
-      codebaseNavigation: 4,
-      verification: 2,
-      scopeControl: 2.5,
-      direction: 4,
-      understanding: 4.5,
-    },
-    secretHygiene: 'green',
-    isolation: 'violated',
-  },
+  // Strong all round, but checks their work late. Same scores as the report preview below the hero.
+  { name: 'Jordan Reyes', initials: 'JR', sessions: 4, scores: DEMO_SCORES, secretHygiene: 'green', isolation: 'respected' },
+  // Careful junior: reads code and tests everything, but asks vaguely and lets the agent plan.
+  { name: 'Priya Nair', initials: 'PN', sessions: 3, scores: scores(2, 2.5, 3, 3.5, 4.5, 4.5, 4, 2, 4), secretHygiene: 'green', isolation: 'respected' },
+  // Senior who clearly drives the work, but pasted a live key into a prompt.
+  { name: 'Daniel Okoro', initials: 'DO', sessions: 5, scores: scores(4.5, 4, 4, 3.5, 3.5, 3, 3.5, 5, 4), secretHygiene: 'red', isolation: 'respected' },
+  // Fast but careless: accepts what the agent writes, rarely verifies, reached into another repo.
+  { name: 'Sam Okafor', initials: 'SO', sessions: 2, scores: scores(3, 2.5, 2, 1.5, 2, 1.5, 2.5, 3.5, 1.5), secretHygiene: 'amber', isolation: 'violated' },
+  // Excellent debugger and reviewer, weak on tests and scope; copied an approach from another project.
+  { name: 'Alex Kim', initials: 'AK', sessions: 4, scores: scores(4, 3.5, 5, 4.5, 4, 2, 3, 4, 4.5), secretHygiene: 'green', isolation: 'violated' },
+  // Middle of the road, with one real strength: finding root causes.
+  { name: 'Mei Lin', initials: 'ML', sessions: 3, scores: scores(3, 2.5, 4.5, 3, 3.5, 2.5, 3, 3, 3.5), secretHygiene: 'amber', isolation: 'respected' },
 ];

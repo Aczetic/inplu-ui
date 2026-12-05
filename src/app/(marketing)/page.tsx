@@ -1,9 +1,10 @@
-import { ArrowRight, Check, EyeOff, FileChartColumn, ListChecks, Mail } from 'lucide-react';
+import { ArrowRight, Check, EyeOff } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CheckList } from '@/components/marketing/check-list';
 import { FaqList, type FaqItem } from '@/components/marketing/faq-list';
 import { HeroReportCard } from '@/components/marketing/hero-report-card';
+import { HowItWorksSteps } from '@/components/marketing/how-it-works';
 import { DEMO_HREF } from '@/components/marketing/nav-links';
 import { ReportPreview } from '@/components/marketing/report-preview';
 import { Reveal } from '@/components/marketing/reveal';
@@ -19,24 +20,6 @@ export const metadata: Metadata = {
 };
 
 const DEMO_MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`${PRODUCT_NAME} demo`)}`;
-
-const STEPS = [
-  {
-    icon: Mail,
-    title: 'You send invites',
-    body: 'Give us a list of candidate emails. Each person gets an invite code and a link to a page that explains what to do.',
-  },
-  {
-    icon: ListChecks,
-    title: 'They pick sessions to share',
-    body: 'The candidate picks the coding agent they use, installs one plugin and chooses which past sessions to share. Nothing is shared unless they pick it.',
-  },
-  {
-    icon: FileChartColumn,
-    title: 'You get a report',
-    body: 'We clean each session, score how the candidate worked and send you the analysis, with questions to ask next.',
-  },
-];
 
 const categoryNames = Object.values(CATEGORIES)
   .map((c) => c.name.toLowerCase())
@@ -54,7 +37,7 @@ const FAQ: FaqItem[] = [
   {
     question: 'What does the candidate have to do?',
     answer:
-      'Open the link in their invite email, pick the coding agent they use, install one plugin with their invite code, start a new session, run one command and pick the sessions to share. There is no task to complete and nothing extra to write.',
+      'Click the link on your careers page, enter their email and use the invite code we send them to install one plugin for their coding agent. Then they run one command and pick the past sessions to share. There is no task to complete and nothing extra to write.',
   },
   {
     question: 'Can a candidate game it?',
@@ -149,26 +132,14 @@ function HowItWorks() {
     <section id="how-it-works" aria-labelledby="how-title" className="scroll-mt-16 border-t">
       <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
         <Reveal>
-          <SectionHeading id="how-title" eyebrow="How it works" title="Three steps. No tests to write or grade." />
+          <SectionHeading
+            id="how-title"
+            eyebrow="How it works"
+            title="Four steps. No tests to write or grade."
+            lead="From your careers page to the next round, using work candidates have already done."
+          />
         </Reveal>
-        <ol className="mt-12 grid gap-4 md:grid-cols-3">
-          {STEPS.map((step, i) => (
-            <li key={step.title}>
-              <Reveal delay={i * 0.08} className="h-full">
-                <div className="group h-full rounded-2xl border bg-card p-6 transition-[transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-[0_16px_32px_-20px_rgb(0_0_0/0.25)]">
-                  <div className="flex items-center justify-between">
-                    <span className="grid size-10 place-items-center rounded-xl border bg-background">
-                      <step.icon aria-hidden className="size-[18px]" />
-                    </span>
-                    <span className="text-sm text-muted-foreground">Step {i + 1}</span>
-                  </div>
-                  <h3 className="mt-6 text-lg font-semibold tracking-tight">{step.title}</h3>
-                  <p className="mt-2 text-[15px] leading-relaxed text-pretty text-muted-foreground">{step.body}</p>
-                </div>
-              </Reveal>
-            </li>
-          ))}
-        </ol>
+        <HowItWorksSteps />
       </div>
     </section>
   );

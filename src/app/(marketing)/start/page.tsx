@@ -50,7 +50,7 @@ export default function StartPage() {
                       <span className="block font-medium text-muted-foreground">{p.name}</span>
                       <span className="mt-0.5 block text-sm text-muted-foreground">Support coming soon</span>
                     </span>
-                    <span className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground">Soon</span>
+                    <span className="rounded-[5px] border px-2 py-0.5 text-xs text-muted-foreground">Soon</span>
                   </div>
                 )}
               </li>

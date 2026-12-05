@@ -25,7 +25,7 @@ export function ScoreBar({ label, score, delay = 0, immediate = false, className
   return (
     <div ref={ref} className={cn('grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5', className)}>
       <span className="truncate text-[13px]">{label}</span>
-      <span className="font-mono text-xs text-muted-foreground tabular-nums">{score.toFixed(1)}</span>
+      <span className="text-xs font-medium text-muted-foreground tabular-nums">{score.toFixed(1)}</span>
       <div
         className="col-span-2 h-1.5 overflow-hidden rounded-full bg-muted"
         role="meter"

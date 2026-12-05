@@ -1,8 +1,9 @@
 'use client';
 
-// Hero visual: an example candidate report that changes every few seconds, cycling through strong and
-// weak candidates so visitors see both. Bars and badges animate between profiles. It pauses while the
-// pointer or keyboard focus is on it, and stays on the first profile for people who ask for less motion.
+// Hero visual: an example candidate report that changes every few seconds, cycling through uneven,
+// realistic candidates. Bars animate between profiles; the name and badges cross-fade in fixed slots so
+// the card never changes height or re-flows. It pauses while the pointer or keyboard focus is on it, and
+// stays on the first profile for people who ask for less motion.
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { HERO_PROFILES, type HeroProfile } from '@/components/marketing/demo-report';
@@ -42,25 +43,27 @@ export function HeroReportCard() {
       <div aria-hidden className="absolute -inset-x-6 -inset-y-8 -z-10 rounded-[2rem] bg-[radial-gradient(ellipse_at_top,var(--muted),transparent_70%)]" />
       <div className="rounded-2xl border bg-card p-5 shadow-[0_1px_0_0_var(--border),0_24px_48px_-24px_rgb(0_0_0/0.18)] sm:p-6">
         <div className="flex items-start justify-between gap-4">
-          <AnimatePresence mode="wait" initial={false}>
+          <div className="relative h-10 min-w-0 flex-1">
+          <AnimatePresence initial={false}>
             <motion.div
               key={profile.name}
-              className="flex items-center gap-3"
+              className="absolute inset-0 flex items-center gap-3"
               initial={{ opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.25 }}
+              transition={{ duration: 0.3 }}
             >
               <span aria-hidden className="grid size-9 place-items-center rounded-full bg-muted text-xs font-medium">
                 {profile.initials}
               </span>
-              <div>
-                <p className="text-sm font-medium">{profile.name}</p>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{profile.name}</p>
                 <p className="text-xs text-muted-foreground">{profile.sessions} sessions shared</p>
               </div>
             </motion.div>
           </AnimatePresence>
-          <div className="text-right">
+          </div>
+          <div className="shrink-0 text-right">
             <p
               className="text-3xl font-semibold tracking-tight tabular-nums transition-colors duration-700"
               style={{ color: scoreColor(overall) }}
@@ -78,7 +81,7 @@ export function HeroReportCard() {
           ))}
         </div>
 
-        <div className="mt-6 flex min-h-[30px] flex-wrap items-center gap-2 border-t pt-4">
+        <div className="mt-6 border-t pt-4">
           <Badges profile={profile} />
         </div>
 
@@ -103,27 +106,35 @@ export function HeroReportCard() {
   );
 }
 
+// Two fixed rows, one badge each: whatever the text, the area keeps its height.
 function Badges({ profile }: { profile: HeroProfile }) {
   return (
-    <AnimatePresence mode="popLayout" initial={false}>
-      <motion.span
-        key={`hygiene-${profile.secretHygiene}`}
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.95 }}
-        transition={{ duration: 0.2 }}
-      >
+    <div className="space-y-2">
+      <BadgeSlot id={`hygiene-${profile.secretHygiene}`}>
         <StatusBadge tone={HYGIENE_TONE[profile.secretHygiene]}>{secrets.values[profile.secretHygiene]}</StatusBadge>
-      </motion.span>
-      <motion.span
-        key={`isolation-${profile.isolation}`}
-        initial={{ opacity: 0, scale: 0.95 }}
-        animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 0.95 }}
-        transition={{ duration: 0.2 }}
-      >
+      </BadgeSlot>
+      <BadgeSlot id={`isolation-${profile.isolation}`}>
         <StatusBadge tone={profile.isolation === 'respected' ? 'success' : 'danger'}>{isolation.values[profile.isolation]}</StatusBadge>
-      </motion.span>
-    </AnimatePresence>
+      </BadgeSlot>
+    </div>
+  );
+}
+
+function BadgeSlot({ id, children }: { id: string; children: React.ReactNode }) {
+  return (
+    <div className="relative h-[26px]">
+      <AnimatePresence initial={false}>
+        <motion.div
+          key={id}
+          className="absolute inset-0"
+          initial={{ opacity: 0, y: 3 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -3 }}
+          transition={{ duration: 0.25 }}
+        >
+          {children}
+        </motion.div>
+      </AnimatePresence>
+    </div>
   );
 }

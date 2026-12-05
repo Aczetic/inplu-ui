@@ -27,7 +27,7 @@ export function RubricView() {
         description={
           <span className="inline-flex flex-wrap items-center gap-2">
             What every report is scored on.
-            <Badge variant="outline" className="font-mono tabular-nums">
+            <Badge variant="outline" className="tabular-nums">
               Rubric {RUBRIC_VERSION}
             </Badge>
           </span>

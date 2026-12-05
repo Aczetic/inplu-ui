@@ -45,7 +45,7 @@ export function SessionsTab({ sessions, report }: { sessions: SessionSummary[]; 
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   {s.uploadCount > 1 && (
-                    <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5">
+                    <span className="inline-flex items-center gap-1 rounded-[5px] border px-1.5 py-0.5">
                       <Repeat className="size-3" aria-hidden />
                       Replaced {plural(s.uploadCount - 1, 'time')}
                     </span>
