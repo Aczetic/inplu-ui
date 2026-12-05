@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { NAV_LINKS } from '@/components/marketing/nav-links';
 import { Wordmark } from '@/components/marketing/wordmark';
-import { PRODUCT_NAME, SUPPORT_EMAIL } from '@/lib/brand';
+import { PRODUCT_NAME, CONTACT_EMAIL } from '@/lib/brand';
 
 export function SiteFooter() {
   return (
@@ -19,7 +19,7 @@ export function SiteFooter() {
           links={[
             { href: '/start', label: 'Downloads' },
             { href: '/login', label: 'Sign in' },
-            { href: `mailto:${SUPPORT_EMAIL}`, label: 'Contact us' },
+            { href: `mailto:${CONTACT_EMAIL}`, label: 'Contact us' },
           ]}
         />
       </div>

@@ -5,7 +5,7 @@ import { ArrowRight } from 'lucide-react';
 import type { Metadata } from 'next';
 import { CodeLink } from '@/components/marketing/code-link';
 import { Reveal } from '@/components/marketing/reveal';
-import { PLATFORMS, PRODUCT_NAME, SUPPORT_EMAIL } from '@/lib/brand';
+import { PLATFORMS, PRODUCT_NAME, CONTACT_EMAIL } from '@/lib/brand';
 
 export const metadata: Metadata = {
   title: 'Share your coding sessions',
@@ -59,8 +59,8 @@ export default function StartPage() {
         </ul>
         <p className="mt-6 text-sm text-pretty text-muted-foreground">
           Use a tool that isn’t ready yet? Write to{' '}
-          <a href={`mailto:${SUPPORT_EMAIL}`} className="text-foreground underline underline-offset-4">
-            {SUPPORT_EMAIL}
+          <a href={`mailto:${CONTACT_EMAIL}`} className="text-foreground underline underline-offset-4">
+            {CONTACT_EMAIL}
           </a>{' '}
           and tell us which one, so we can let the hiring team know.
         </p>

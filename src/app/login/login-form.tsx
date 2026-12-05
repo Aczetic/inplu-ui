@@ -10,7 +10,7 @@ import { ThemeToggle } from '@/components/theme-toggle';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { SUPPORT_EMAIL } from '@/lib/brand';
+import { CONTACT_EMAIL } from '@/lib/brand';
 
 export function LoginForm() {
   const router = useRouter();
@@ -72,7 +72,7 @@ export function LoginForm() {
               <div className="space-y-1.5">
                 <div className="flex items-baseline justify-between">
                   <Label htmlFor="password">Password</Label>
-                  <a href={`mailto:${SUPPORT_EMAIL}?subject=Password%20reset`} className="text-xs text-muted-foreground hover:text-foreground">
+                  <a href={`mailto:${CONTACT_EMAIL}?subject=Password%20reset`} className="text-xs text-muted-foreground hover:text-foreground">
                     Forgot password?
                   </a>
                 </div>

@@ -2,7 +2,7 @@
 
 export const PRODUCT_NAME = 'Inplu';
 export const PRODUCT_TAGLINE = 'Hiring signal from how engineers work with coding agents';
-export const SUPPORT_EMAIL = 'support@inplu.example';
+export const CONTACT_EMAIL = 'contact@inplu.site';
 
 // The Claude Code plugin candidates install. `example-org` is a placeholder until the marketplace is published.
 export const PLUGIN = {

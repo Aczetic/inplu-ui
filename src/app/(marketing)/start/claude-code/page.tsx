@@ -6,7 +6,7 @@ import { CodeLink } from '@/components/marketing/code-link';
 import { FaqList, type FaqItem } from '@/components/marketing/faq-list';
 import { Reveal } from '@/components/marketing/reveal';
 import { StartFlowFallback, StartFlowFromUrl } from '@/components/marketing/start-flow';
-import { PRODUCT_NAME, SUPPORT_EMAIL } from '@/lib/brand';
+import { PRODUCT_NAME, CONTACT_EMAIL } from '@/lib/brand';
 
 export const metadata: Metadata = {
   title: 'Share your Claude Code sessions',
@@ -120,8 +120,8 @@ export default function ClaudeCodeStartPage() {
         </Reveal>
         <p className="mt-8 text-sm text-muted-foreground">
           Something else? Write to{' '}
-          <a href={`mailto:${SUPPORT_EMAIL}`} className="text-foreground underline underline-offset-4">
-            {SUPPORT_EMAIL}
+          <a href={`mailto:${CONTACT_EMAIL}`} className="text-foreground underline underline-offset-4">
+            {CONTACT_EMAIL}
           </a>
           .
         </p>

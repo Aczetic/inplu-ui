@@ -9,7 +9,7 @@ import { ReportPreview } from '@/components/marketing/report-preview';
 import { Reveal } from '@/components/marketing/reveal';
 import { SectionHeading } from '@/components/marketing/section-heading';
 import { Button } from '@/components/ui/button';
-import { PRODUCT_NAME, PRODUCT_TAGLINE, SUPPORT_EMAIL } from '@/lib/brand';
+import { PRODUCT_NAME, PRODUCT_TAGLINE, CONTACT_EMAIL } from '@/lib/brand';
 import { CATEGORIES, COMPUTED_CHECKS, DIMENSIONS, type CategoryId } from '@/lib/rubric';
 
 export const metadata: Metadata = {
@@ -18,7 +18,7 @@ export const metadata: Metadata = {
     'See how candidates work with coding agents, from real coding-agent sessions they choose to share. For pre-screening and hiring decisions.',
 };
 
-const DEMO_MAILTO = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`${PRODUCT_NAME} demo`)}`;
+const DEMO_MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`${PRODUCT_NAME} demo`)}`;
 
 const STEPS = [
   {
@@ -361,7 +361,7 @@ function Contact() {
               </Button>
             </div>
             <p className="mt-8 text-sm opacity-60">
-              Or write to <a className="underline underline-offset-4" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
+              Or write to <a className="underline underline-offset-4" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
             </p>
           </div>
         </Reveal>
