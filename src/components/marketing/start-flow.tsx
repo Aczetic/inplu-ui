@@ -2,7 +2,7 @@
 
 // The candidate's invite code and the install steps that use it. The code comes from ?code= in the
 // invite link; if it is missing or doesn't look right, the candidate can paste it here instead.
-import { Download, ExternalLink, MessageSquarePlus, Puzzle, Store, Terminal } from 'lucide-react';
+import { Download, ExternalLink, MessageSquarePlus, Puzzle, Terminal } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useId, useState } from 'react';
 import { CommandBlock } from '@/components/marketing/command-block';
@@ -89,13 +89,22 @@ function StartFlow({ urlCode, pending = false }: { urlCode: string | null; pendi
               .
             </p>
           </Step>
-          <Step n={2} icon={Store} title="Add the plugin marketplace">
-            <p>Run this in a terminal.</p>
-            <CommandBlock command={marketplaceCommand} className="mt-3" />
+          <Step n={2} icon={Download} title="Download the plugin">
+            <p>Unzip it. You get a folder called inplu-plugin.</p>
+            <Button asChild variant="outline" size="lg" className="mt-3">
+              <a href={PLUGIN.downloadUrl} download>
+                <Download data-icon="inline-start" />
+                Download plugin
+              </a>
+            </Button>
           </Step>
-          <Step n={3} icon={Puzzle} title="Install the plugin with your code">
-            <p>{code ? 'Your invite code is already in the command.' : 'Add your invite code above and it will be filled in here.'}</p>
-            <CommandBlock command={installCommand} className="mt-3" />
+          <Step n={3} icon={Puzzle} title="Install it with your code">
+            <p>
+              In a terminal, go to the folder that contains inplu-plugin and run these two commands.{' '}
+              {code ? 'Your invite code is already in the second one.' : 'Add your invite code above and it will be filled in here.'}
+            </p>
+            <CommandBlock command={marketplaceCommand} className="mt-3" />
+            <CommandBlock command={installCommand} className="mt-2" />
           </Step>
           <Step n={4} icon={MessageSquarePlus} title="Start a new session and share">
             <p>
@@ -106,24 +115,6 @@ function StartFlow({ urlCode, pending = false }: { urlCode: string | null; pendi
           </Step>
         </ol>
 
-        <Reveal className="mt-6">
-          <div className="flex flex-col gap-4 rounded-2xl border border-dashed p-5 sm:flex-row sm:items-center sm:justify-between">
-            <div className="text-sm">
-              <p className="font-medium">Prefer a manual install?</p>
-              <p className="mt-1 text-pretty text-muted-foreground">
-                Download the plugin, unzip it and start Claude Code with{' '}
-                <code className="font-mono text-[13px] text-foreground">claude --plugin-dir ./{PLUGIN.name}</code>. The share command tells you how to
-                add your invite code.
-              </p>
-            </div>
-            <Button asChild variant="outline" size="lg" className="shrink-0">
-              <a href={PLUGIN.downloadUrl} download>
-                <Download data-icon="inline-start" />
-                Download plugin
-              </a>
-            </Button>
-          </div>
-        </Reveal>
       </section>
     </div>
   );

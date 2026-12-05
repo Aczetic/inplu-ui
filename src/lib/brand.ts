@@ -4,13 +4,17 @@ export const PRODUCT_NAME = 'Inplu';
 export const PRODUCT_TAGLINE = 'Hiring signal from how engineers work with coding agents';
 export const CONTACT_EMAIL = 'contact@inplu.site';
 
-// The Claude Code plugin candidates install. `example-org` is a placeholder until the marketplace is published.
+// The backend's public address (NEXT_PUBLIC_API_URL). It serves the plugin download.
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';
+
+// The Claude Code plugin candidates install. The backend serves it as a zip that unzips to a local
+// marketplace folder (`inplu-plugin`), so no public repository is needed.
 export const PLUGIN = {
-  marketplace: 'example-org/claude-plugins',
-  marketplaceName: 'example-org',
+  marketplace: './inplu-plugin',
+  marketplaceName: 'inplu',
   name: 'inplu',
   shareCommand: '/inplu:share',
-  downloadUrl: '/downloads/inplu-plugin.zip', // placeholder until publishing
+  downloadUrl: `${API_URL}/downloads/inplu-plugin.zip`,
 };
 
 export const installCommands = (inviteCode = 'INV-XXXX-XXXX') => [
