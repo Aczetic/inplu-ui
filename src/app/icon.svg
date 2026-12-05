@@ -1,0 +1,15 @@
+<!-- The Inplu mark (same shape as the wordmark in src/components/marketing/wordmark.tsx): a rounded square
+     with a bar and a dot. Dark on light browser tabs, light on dark ones. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <style>
+    .tile { fill: #0a0a0a; }
+    .mark { fill: #fafafa; }
+    @media (prefers-color-scheme: dark) {
+      .tile { fill: #fafafa; }
+      .mark { fill: #0a0a0a; }
+    }
+  </style>
+  <rect class="tile" width="32" height="32" rx="9" />
+  <rect class="mark" x="13.7" y="8" width="4.6" height="16" rx="2.3" />
+  <circle class="mark" cx="22.8" cy="9.2" r="2.3" />
+</svg>
