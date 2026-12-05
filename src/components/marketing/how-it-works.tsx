@@ -3,9 +3,9 @@
 // "How it works" on the landing page: four steps on the left, and a stage on the right that plays a short
 // scene for the active step, built from real-looking product UI (no images).
 // - Desktop: the stage stays centred in the window while the section scrolls by, and the step crossing the
-//   middle of the window becomes active. The page then eases that step to the middle and holds the scroll
-//   until its scene has played (a "brake"), so a quick scroll can't skip past a step unseen. Clicking a
-//   step scrolls it to the middle the same way.
+//   middle of the window becomes active. While the section is on screen, one swipe scrolls at most about
+//   one step (limitSwipe in smooth-scroll.ts), and each scene plays for at least MIN_SCENE_MS before the
+//   next replaces it. Clicking a step scrolls it to the middle.
 // - Phones: the stage sits above the list and the active step moves on by itself (paused while hovered or
 //   off screen); tapping a step jumps to it.
 // With reduced motion nothing advances on its own and each scene shows its final state.
@@ -13,7 +13,7 @@ import { AnimatePresence, motion, useInView, useReducedMotion } from 'motion/rea
 import { Check, MousePointer2 } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ScoreBar } from '@/components/marketing/score-bar';
-import { holdScroll, scrollToCenter, smoothScrollOn } from '@/components/marketing/smooth-scroll';
+import { limitSwipe, scrollToCenter } from '@/components/marketing/smooth-scroll';
 import { StatusBadge } from '@/components/marketing/status-badge';
 import { dimension, overallScore, type DimensionId } from '@/lib/rubric';
 import { scoreColor } from '@/lib/score-color';
@@ -23,6 +23,8 @@ const STEP_MS = 6000;
 // A scene plays for at least this long before the next one replaces it. Scrolling quickly past several
 // steps jumps straight to the one you stop on instead of rushing through the ones in between.
 const MIN_SCENE_MS = 900;
+// How far one swipe can scroll while the section is on screen: about one step.
+const SWIPE_BUDGET_PX = 205;
 const DESKTOP = '(min-width: 1024px)';
 
 // True on desktop widths (the scroll-driven layout). The server render assumes phones.
@@ -38,28 +40,23 @@ function useDesktop() {
   );
 }
 
-// `ms` is how long the step's scene takes to play; the desktop brake holds the scroll for that long.
 const STEPS = [
   {
-    ms: 2900,
     title: 'Candidates apply from your careers page',
     body: 'Add our link or button to any opening on your careers page. Candidates who click it land on a page in your company’s name, enter their email and receive a personal invite code.',
     Scene: ApplyScene,
   },
   {
-    ms: 2400,
     title: 'They share real work',
     body: 'The candidate installs one plugin for their coding agent and chooses which past sessions to share. Nothing leaves their machine unless they pick it, and secrets are removed before anything is stored.',
     Scene: ShareScene,
   },
   {
-    ms: 2100,
     title: 'You get a report',
     body: 'Each candidate is scored on the rubric you chose for the opening, with evidence from their sessions and two checks on how they handle secrets and project boundaries.',
     Scene: ReportScene,
   },
   {
-    ms: 2300,
     title: 'Plan the next round',
     body: 'Every report comes with interview questions drawn from the candidate’s own work, the key decisions they made with the agent, and what your company builds. Or have us run a first AI interview and add the answers to the report.',
     Scene: NextRoundScene,
@@ -119,29 +116,14 @@ export function HowItWorksSteps() {
     return () => observer.disconnect();
   }, [desktop]);
 
-  // The brake: when a new step is shown on desktop, ease it to the middle and hold the scroll while its
-  // scene plays. Skipped on first render, without smooth scrolling (reduced motion), and off screen.
-  const firstRender = useRef(true);
+  // Desktop: one swipe moves about one step while the section is on screen; normal again once it's left.
   useEffect(() => {
-    if (firstRender.current) {
-      firstRender.current = false;
-      return;
-    }
-    const el = steps.current[active];
-    if (!desktop || !inView || !el || !smoothScrollOn()) return;
-    holdScroll(STEPS[active].ms);
-    scrollToCenter(el);
-    // Runs only when the shown step changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active]);
+    limitSwipe(desktop && inView ? SWIPE_BUDGET_PX : null);
+    return () => limitSwipe(null);
+  }, [desktop, inView]);
 
   function entered() {
     setReplay((n) => n + 1);
-    const el = steps.current[active];
-    if (desktop && el && smoothScrollOn()) {
-      holdScroll(STEPS[active].ms);
-      scrollToCenter(el);
-    }
   }
 
   function choose(i: number) {
