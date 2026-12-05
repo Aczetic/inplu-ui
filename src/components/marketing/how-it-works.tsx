@@ -1,12 +1,15 @@
 'use client';
 
 // "How it works" on the landing page: four steps on the left, and a stage on the right that plays a short
-// scene for the active step, built from real-looking product UI (no images). The active step moves on by
-// itself; clicking a step jumps to it. It pauses while hovered or off screen, and for people who ask for
-// less motion it doesn't advance on its own and each scene shows its final state.
+// scene for the active step, built from real-looking product UI (no images).
+// - Desktop: the stage stays centred in the window while the section scrolls by, and the step crossing the
+//   middle of the window becomes active. Clicking a step scrolls it to the middle.
+// - Phones: the stage sits above the list and the active step moves on by itself (paused while hovered or
+//   off screen); tapping a step jumps to it.
+// With reduced motion nothing advances on its own and each scene shows its final state.
 import { AnimatePresence, motion, useInView, useReducedMotion } from 'motion/react';
 import { Check, MousePointer2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ScoreBar } from '@/components/marketing/score-bar';
 import { StatusBadge } from '@/components/marketing/status-badge';
 import { dimension, overallScore, type DimensionId } from '@/lib/rubric';
@@ -14,6 +17,20 @@ import { scoreColor } from '@/lib/score-color';
 import { cn } from '@/lib/utils';
 
 const STEP_MS = 6000;
+const DESKTOP = '(min-width: 1024px)';
+
+// True on desktop widths (the scroll-driven layout). The server render assumes phones.
+function useDesktop() {
+  return useSyncExternalStore(
+    (onChange) => {
+      const mql = window.matchMedia(DESKTOP);
+      mql.addEventListener('change', onChange);
+      return () => mql.removeEventListener('change', onChange);
+    },
+    () => window.matchMedia(DESKTOP).matches,
+    () => false,
+  );
+}
 
 const STEPS = [
   {
@@ -44,13 +61,36 @@ export function HowItWorksSteps() {
   const reduce = useReducedMotion();
   const [active, setActive] = useState(0);
   const [hovered, setHovered] = useState(false);
-  const running = inView && !hovered && !reduce;
+  const desktop = useDesktop();
+  const steps = useRef<(HTMLLIElement | null)[]>([]);
+  // The timer only runs on phones; on desktop, scrolling picks the step.
+  const running = !desktop && inView && !hovered && !reduce;
 
   useEffect(() => {
     if (!running) return;
     const timer = setTimeout(() => setActive((i) => (i + 1) % STEPS.length), STEP_MS);
     return () => clearTimeout(timer);
   }, [running, active]);
+
+  // Desktop: a step becomes active when it crosses a line across the middle of the window.
+  useEffect(() => {
+    if (!desktop) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) setActive(Number((entry.target as HTMLElement).dataset.step));
+        }
+      },
+      { rootMargin: '-50% 0px -50% 0px' },
+    );
+    steps.current.forEach((el) => el && observer.observe(el));
+    return () => observer.disconnect();
+  }, [desktop]);
+
+  function choose(i: number) {
+    setActive(i);
+    if (desktop) steps.current[i]?.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+  }
 
   const { Scene } = STEPS[active];
 
@@ -61,26 +101,27 @@ export function HowItWorksSteps() {
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      <ol className="order-2 space-y-1 lg:order-1">
+      <ol className="order-2 space-y-1 lg:order-1 lg:space-y-4 lg:pt-32 lg:pb-[22vh]">
         {STEPS.map((step, i) => {
           const isActive = i === active;
           return (
-            <li key={step.title} className="relative">
-              {/* The rail: grey for every step; it fills top to bottom while the active step plays. */}
+            <li key={step.title} ref={(el) => void (steps.current[i] = el)} data-step={i} className="relative">
+              {/* The rail: grey for every step. The active step's fills top to bottom: over the step's time on
+                  phones, quickly on desktop (where scrolling, not time, moves the steps on). */}
               <span aria-hidden className="absolute top-0 bottom-0 left-0 w-0.5 rounded-full bg-border" />
               {isActive && (
                 <motion.span
                   key={`${active}-${running}`}
                   aria-hidden
                   className="absolute top-0 bottom-0 left-0 w-0.5 origin-top rounded-full bg-foreground"
-                  initial={{ scaleY: running ? 0 : 1 }}
+                  initial={{ scaleY: running || desktop ? 0 : 1 }}
                   animate={{ scaleY: 1 }}
-                  transition={{ duration: running ? STEP_MS / 1000 : 0, ease: 'linear' }}
+                  transition={running ? { duration: STEP_MS / 1000, ease: 'linear' } : { duration: desktop ? 0.4 : 0, ease: [0.22, 1, 0.36, 1] }}
                 />
               )}
               <button
                 type="button"
-                onClick={() => setActive(i)}
+                onClick={() => choose(i)}
                 aria-current={isActive ? 'step' : undefined}
                 className="w-full rounded-r-xl py-4 pr-4 pl-6 text-left transition-colors outline-none hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50"
               >
@@ -103,7 +144,8 @@ export function HowItWorksSteps() {
       </ol>
 
       <div className="order-1 lg:order-2">
-        <div className="relative h-[500px] overflow-hidden rounded-2xl border bg-card sm:h-[430px] lg:sticky lg:top-24">
+        {/* lg:sticky keeps the stage centred in the window (430 px tall) while the steps scroll past. */}
+        <div className="relative h-[500px] overflow-hidden rounded-2xl border bg-card sm:h-[430px] lg:sticky lg:top-[calc(50vh-215px)]">
           <div
             aria-hidden
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-[size:18px_18px] opacity-60"
