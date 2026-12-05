@@ -9,7 +9,19 @@
 
 import { ApiError } from '../mock/api';
 import { overallScore, type DimensionId } from '../rubric';
-import type { ActivityEvent, FeedEvent, InviteDetail, InviteRow, Isolation, ReportRow, ReportStatus, SecretHygiene } from '../types';
+import type {
+  ActivityEvent,
+  Campaign,
+  CampaignStatus,
+  FeedEvent,
+  InviteDetail,
+  InviteRow,
+  Isolation,
+  NewCampaign,
+  ReportRow,
+  ReportStatus,
+  SecretHygiene,
+} from '../types';
 
 // ---------------------------------------------------------------------------------------------
 // Fetch helper
@@ -179,4 +191,28 @@ export async function retryReport(inviteId: string): Promise<{ ok: true; status:
 export async function resendInvite(id: string): Promise<{ ok: true }> {
   void id; // same signature as the mock
   throw new ApiError(501, 'Resending invites isn’t available yet.');
+}
+
+// Campaigns aren't in the backend yet, so these always fail with a plain message. The backend adds them
+// later with the shapes in src/lib/types.ts.
+const NO_CAMPAIGNS = 'Campaigns aren’t connected yet.';
+
+export async function listCampaigns(): Promise<Campaign[]> {
+  throw new ApiError(501, NO_CAMPAIGNS);
+}
+
+export async function getCampaign(id: string): Promise<Campaign | null> {
+  void id; // same signature as the mock
+  throw new ApiError(501, NO_CAMPAIGNS);
+}
+
+export async function createCampaign(input: NewCampaign): Promise<Campaign> {
+  void input;
+  throw new ApiError(501, NO_CAMPAIGNS);
+}
+
+export async function setCampaignStatus(id: string, status: CampaignStatus): Promise<Campaign> {
+  void id;
+  void status;
+  throw new ApiError(501, NO_CAMPAIGNS);
 }

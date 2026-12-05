@@ -4,7 +4,7 @@
 // revoke) a page calls `invalidate()` so every list on screen reloads.
 import { startTransition, useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import type { FeedEvent, InviteRow } from '@/lib/types';
+import type { Campaign, FeedEvent, InviteRow } from '@/lib/types';
 
 const CHANGED = 'inplu:data-changed';
 
@@ -50,4 +50,16 @@ const loadRecentEvents = () => api.listEvents({ limit: 20 });
 export function useRecentEvents() {
   const { data, ...rest } = useLoader<FeedEvent[]>(loadRecentEvents, []);
   return { events: data, ...rest };
+}
+
+export function useCampaigns() {
+  const { data, ...rest } = useLoader<Campaign[]>(api.listCampaigns, []);
+  return { campaigns: data, ...rest };
+}
+
+// One campaign; null while loading or when the id is unknown (check `loading`).
+export function useCampaign(id: string) {
+  const load = useCallback(() => api.getCampaign(id), [id]);
+  const { data, ...rest } = useLoader<Campaign | null>(load, null);
+  return { campaign: data, ...rest };
 }

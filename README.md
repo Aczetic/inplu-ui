@@ -9,7 +9,7 @@ personal details and scores the work; recruiters see the analysis, never the pro
 | Landing | `/` | Recruiters evaluating the product |
 | Start page | `/start?code=INV-XXXX-XXXX` | Candidates, from the invite email: install steps and download |
 | Sign-in | `/login` | Recruiters: one shared team password with live data, open with the mock |
-| Dashboard | `/dashboard` | Overview, Candidates, candidate report, Invites, Activity, Rubric, Settings |
+| Dashboard | `/dashboard` | Overview, Campaigns, Candidates, candidate report, Invites, Activity, Rubric, Settings |
 
 ## Run
 

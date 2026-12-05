@@ -1,9 +1,9 @@
 'use client';
 
-// All rubric dimensions on one radar, out of 5.
+// The scored rubric dimensions on one radar, out of 5: all of them, or a campaign's chosen ones.
 import { PolarAngleAxis, PolarGrid, PolarRadiusAxis, Radar, RadarChart } from 'recharts';
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart';
-import { DIMENSIONS, type DimensionId } from '@/lib/rubric';
+import { DIMENSIONS, type Dimension, type DimensionId } from '@/lib/rubric';
 
 const config = {
   score: { label: 'Score', color: 'var(--foreground)' },
@@ -19,8 +19,8 @@ const SHORT: Partial<Record<DimensionId, string>> = {
   scopeControl: 'Scope',
 };
 
-export function ScoreRadar({ scores }: { scores: Partial<Record<DimensionId, number>> }) {
-  const data = DIMENSIONS.map((d) => ({ axis: SHORT[d.id] ?? d.name, name: d.name, score: scores[d.id] ?? 0 }));
+export function ScoreRadar({ scores, dimensions = DIMENSIONS }: { scores: Partial<Record<DimensionId, number>>; dimensions?: Dimension[] }) {
+  const data = dimensions.map((d) => ({ axis: SHORT[d.id] ?? d.name, name: d.name, score: scores[d.id] ?? 0 }));
   return (
     <ChartContainer config={config} className="mx-auto aspect-square w-full max-w-[300px]" aria-label="Scores by dimension, out of 5">
       <RadarChart data={data} outerRadius="64%" margin={{ top: 8, right: 28, bottom: 8, left: 28 }}>

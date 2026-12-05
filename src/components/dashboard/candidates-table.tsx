@@ -16,7 +16,7 @@ import { timeAgo } from '@/lib/wording';
 import { FadeIn, staggerChild, staggerParent } from './motion';
 import { EmptyState, PageHeader } from './page-header';
 import { displayName, HygieneBadge, IsolationBadge, Score, StageBadge, StageProgress } from './status';
-import { useInvites } from './use-data';
+import { useCampaigns, useInvites } from './use-data';
 
 type Sort = 'activity' | 'score';
 type Row = { inv: InviteRow; stage: Stage; name: string };
@@ -28,10 +28,15 @@ export function CandidatesTable() {
   const pathname = usePathname();
   const params = useSearchParams();
   const { invites, loading } = useInvites();
+  const { campaigns } = useCampaigns(); // empty with live data, which has no campaigns yet: the filter hides
 
   const urlQ = params.get('q') ?? '';
   const urlStage = (params.get('stage') ?? 'all') as StageKey | 'all';
   const urlSort: Sort = params.get('sort') === 'score' ? 'score' : 'activity';
+  const urlCampaign = params.get('campaign') ?? 'all';
+  // An unknown id (or live data, which has no campaigns yet) means no campaign filter, not an empty list.
+  const campaignFilter = campaigns.some((c) => c.id === urlCampaign) ? urlCampaign : 'all';
+  const campaignName = campaigns.find((c) => c.id === campaignFilter)?.name ?? 'All campaigns';
 
   const [q, setQ] = useState(urlQ);
   // Keep the box in step when the top-bar search changes ?q=.
@@ -70,6 +75,7 @@ export function CandidatesTable() {
     const list = rows.filter(
       (r) =>
         (urlStage === 'all' || r.stage.key === urlStage) &&
+        (campaignFilter === 'all' || r.inv.campaignId === campaignFilter) &&
         (!needle || [r.inv.candidateName, r.inv.candidateEmail, r.inv.role].some((f) => f?.toLowerCase().includes(needle))),
     );
     return list.sort((a, b) => {
@@ -80,9 +86,9 @@ export function CandidatesTable() {
       }
       return lastTouched(b.inv) - lastTouched(a.inv);
     });
-  }, [rows, q, urlStage, urlSort]);
+  }, [rows, q, urlStage, urlSort, campaignFilter]);
 
-  const filtered = q.trim() !== '' || urlStage !== 'all';
+  const filtered = q.trim() !== '' || urlStage !== 'all' || campaignFilter !== 'all';
   const open = (id: string) => router.push(`/dashboard/candidates/${id}`);
 
   return (
@@ -100,12 +106,30 @@ export function CandidatesTable() {
         }
       />
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
         <div className="relative flex-1 sm:max-w-xs">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
           <Input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Name, email or role" aria-label="Search candidates" className="h-8 pl-8" />
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {campaigns.length > 0 && (
+            <Select value={campaignFilter} onValueChange={(v) => setParam('campaign', v === 'all' ? null : v)}>
+              <SelectTrigger size="sm" className="w-full min-w-0 sm:w-60" aria-label="Filter by campaign">
+                {/* Long names end in an ellipsis instead of being cut mid-word. */}
+                <SelectValue className="min-w-0">
+                  <span className="truncate">{campaignName}</span>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All campaigns</SelectItem>
+                {campaigns.map((c) => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
           <Select value={urlStage} onValueChange={(v) => setParam('stage', v === 'all' ? null : v)}>
             <SelectTrigger size="sm" className="min-w-0 flex-1 sm:w-48 sm:flex-none" aria-label="Filter by stage">
               <SelectValue />
@@ -187,7 +211,7 @@ export function CandidatesTable() {
               ))}
             </TableBody>
           ) : (
-            <motion.tbody key={`${urlStage}|${urlSort}`} data-slot="table-body" className="[&_tr:last-child]:border-0" variants={staggerParent} initial="hidden" animate="show">
+            <motion.tbody key={`${urlStage}|${urlSort}|${campaignFilter}`} data-slot="table-body" className="[&_tr:last-child]:border-0" variants={staggerParent} initial="hidden" animate="show">
               {shown.map(({ inv, stage, name }) => (
                 <motion.tr
                   key={inv.id}
@@ -241,7 +265,7 @@ export function CandidatesTable() {
             <Empty filtered={filtered} />
           </div>
         ) : (
-          <motion.ul key={`${urlStage}|${urlSort}`} className="space-y-2" variants={staggerParent} initial="hidden" animate="show">
+          <motion.ul key={`${urlStage}|${urlSort}|${campaignFilter}`} className="space-y-2" variants={staggerParent} initial="hidden" animate="show">
             {shown.map(({ inv, stage, name }) => (
               <motion.li key={inv.id} variants={staggerChild}>
                 <Link href={`/dashboard/candidates/${inv.id}`} className="block rounded-xl border bg-card p-4 transition-colors active:bg-muted/50">

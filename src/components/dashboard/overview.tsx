@@ -7,12 +7,12 @@ import { useMemo } from 'react';
 import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { inviteStage, plural, STAGE_FILTERS, type Stage, type StageKey } from '@/lib/stage';
+import { inviteStage, isFlagged, plural, STAGE_FILTERS, type Stage, type StageKey } from '@/lib/stage';
 import type { FeedEvent, InviteRow } from '@/lib/types';
 import { describeEvent, timeAgo } from '@/lib/wording';
 import { CountUp, FadeIn, HoverLift, StaggerItem, StaggerList } from './motion';
 import { EmptyState, PageHeader, Panel } from './page-header';
-import { displayName, HygieneBadge, isFlagged, isStuck, IsolationBadge, Score, StatusBadge, TONE_DOT } from './status';
+import { displayName, HygieneBadge, isStuck, IsolationBadge, Score, StatusBadge, TONE_DOT } from './status';
 import { useInvites, useRecentEvents } from './use-data';
 
 const IN_PROGRESS: StageKey[] = ['opened', 'accepted', 'shared', 'submitted', 'analysing'];
@@ -97,7 +97,7 @@ export function Overview() {
           icon={<CircleCheck />}
           label="Reports ready"
           value={data.ready}
-          sub={data.avgScore != null ? `Average score ${data.avgScore.toFixed(1)}` : 'No reports yet'}
+          sub={data.avgScore != null ? `Average score ${data.avgScore.toFixed(1)} across all campaigns` : 'No reports yet'}
         />
         <Kpi
           loading={loading}

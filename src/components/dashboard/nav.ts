@@ -1,9 +1,10 @@
-import { Activity, BookOpenCheck, LayoutGrid, Mail, Settings, Users, type LucideIcon } from 'lucide-react';
+import { Activity, BookOpenCheck, BriefcaseBusiness, LayoutGrid, Mail, Settings, Users, type LucideIcon } from 'lucide-react';
 
 export type NavItem = { href: string; label: string; icon: LucideIcon };
 
 export const NAV: NavItem[] = [
   { href: '/dashboard', label: 'Overview', icon: LayoutGrid },
+  { href: '/dashboard/campaigns', label: 'Campaigns', icon: BriefcaseBusiness },
   { href: '/dashboard/candidates', label: 'Candidates', icon: Users },
   { href: '/dashboard/invites', label: 'Invites', icon: Mail },
   { href: '/dashboard/activity', label: 'Activity', icon: Activity },

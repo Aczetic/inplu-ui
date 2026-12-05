@@ -46,7 +46,7 @@ src/app/login/            sign-in (shared password with live data)
 src/app/api/              route handlers: session (sign-in/out), admin (proxy to the backend)
 src/proxy.ts              with live data, requires a session for /dashboard and /api/admin
 src/components/ui/        shadcn components (generated; change only through the shadcn CLI)
-src/components/{marketing,dashboard,candidate}/  page components
+src/components/{marketing,dashboard,candidate,campaigns}/  page components
 src/lib/                  brand, types, rubric, stage, wording, api, mock/, live/
 legacy/                   the previous plain-HTML UI, kept for reference
 ```
@@ -57,6 +57,7 @@ legacy/                   the previous plain-HTML UI, kept for reference
 - **Mock is the default.** Live data needs the env vars in `.env.example`; production switches once the backend is deployed.
 - **No resend.** The backend has no resend-invite endpoint, so "Resend invite" says it isn't available with live data.
 - **Old reports.** The backend scores rubric v2 (the same nine ids as `src/lib/rubric.ts`). Reports made before that hold v1 scores, which show as "not scored".
+- **Campaigns are mock only.** A campaign is one opening with its own link and chosen rubric dimensions (`Campaign` in `src/lib/types.ts`). The backend adds them later with the same shape; until then the live API answers 501, and `/start` doesn't read the campaign link's `?c=` yet.
 - **Invite emails** (Brevo) aren't sent yet.
 - **Plugin download** comes from the backend (`NEXT_PUBLIC_API_URL` + `/downloads/inplu-plugin.zip`); the plugin's source lives in the backend repo (`plugin/`).
 

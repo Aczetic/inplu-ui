@@ -116,10 +116,6 @@ export function Score({ value, className }: { value?: number | null; className?:
   );
 }
 
-// A report with a red flag: secrets typed or sent, or files touched outside the project.
-export const isFlagged = (inv: Pick<InviteRow, 'report'>) =>
-  inv.report?.status === 'done' && (inv.report.secretHygiene === 'red' || inv.report.isolation === 'violated');
-
 // Analysis sitting in queued or running too long: the retry rule in stage.ts decides, using the
 // last activity as the time the report last moved.
 export const isStuck = (inv: Pick<InviteRow, 'report' | 'lastActivityAt'>) =>

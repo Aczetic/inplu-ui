@@ -1,11 +1,12 @@
 // The in-memory mock behind src/lib/api.ts. Same function names, arguments and return shapes as the
 // backend admin API (spec §7.2, §7.3, §10.5). Data lives in ./data.ts; changes (new invites, revokes,
-// retries) last until the module reloads. Delete this folder once route handlers call the backend.
+// retries, campaigns) last until the module reloads. Campaigns aren't in the backend yet (see Campaign
+// in ../types.ts). Delete this folder once route handlers call the backend.
 
-import { overallScore } from '../rubric';
-import { canRetryReport } from '../stage';
-import type { ActivityEvent, FeedEvent, InviteDetail, InviteRow, ReportRow } from '../types';
-import { INVITES, LOADED_AT, MOCK_IDS, findInvite, makeInvite, pushEvent, type MockInvite } from './data';
+import { chosenDimensions, MIN_CAMPAIGN_DIMENSIONS, overallScore } from '../rubric';
+import { canRetryReport, isFlagged } from '../stage';
+import type { ActivityEvent, Campaign, CampaignStatus, FeedEvent, InviteDetail, InviteRow, NewCampaign, ReportRow } from '../types';
+import { CAMPAIGNS, INVITES, LOADED_AT, MOCK_IDS, findCampaign, findInvite, makeInvite, pushEvent, type MockCampaign, type MockInvite } from './data';
 
 // Errors carry the HTTP status, like a real fetch wrapper would.
 export class ApiError extends Error {
@@ -157,7 +158,9 @@ function toRow(inv: MockInvite): InviteRow {
     if (row.status === 'done' && row.report) {
       report.secretHygiene = row.report.secretHygiene;
       report.isolation = row.report.isolation;
-      report.overall = overallScore(row.report.evaluation.scores) ?? undefined;
+      // Only the campaign's dimensions count toward the overall (all nine without a campaign).
+      const dimensions = inv.campaignId ? findCampaign(inv.campaignId)?.dimensions : undefined;
+      report.overall = overallScore(row.report.evaluation.scores, dimensions) ?? undefined;
     }
   }
   return {
@@ -176,6 +179,7 @@ function toRow(inv: MockInvite): InviteRow {
     sessions: inv.sessions.length,
     lastActivityAt: lastActivityAt(inv),
     report,
+    campaignId: inv.campaignId,
   };
 }
 
@@ -335,4 +339,68 @@ export async function resendInvite(id: string): Promise<{ ok: true }> {
   const expired = Date.parse(inv.expiresAt) < Date.now();
   if (closed[inv.status] || expired) throw new ApiError(409, closed[inv.status] ?? closed.expired);
   return { ok: true };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Campaigns (not in the backend yet; the live API answers 501)
+// ---------------------------------------------------------------------------------------------
+
+// The stored campaign plus what follows from its invites: the link, when the rubric locked (the first
+// submission) and the counts.
+function toCampaign(c: MockCampaign): Campaign {
+  const rows = INVITES.filter((inv) => inv.campaignId === c.id).map(toRow);
+  const submitted = rows.filter((r) => r.status === 'completed');
+  const firstSubmission = submitted.map((r) => r.completedAt).filter((at): at is string => Boolean(at)).sort()[0];
+  return {
+    ...c,
+    link: `/start?c=${c.id}`,
+    lockedAt: firstSubmission ?? null,
+    counts: {
+      applied: rows.length,
+      submitted: submitted.length,
+      reportsReady: rows.filter((r) => r.report?.status === 'done').length,
+      flagged: rows.filter(isFlagged).length,
+    },
+  };
+}
+
+// GET /admin/campaigns: newest first.
+export async function listCampaigns(): Promise<Campaign[]> {
+  await delay();
+  tick();
+  return clone(CAMPAIGNS.map(toCampaign).sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+}
+
+// GET /admin/campaigns/:id (null for an unknown id)
+export async function getCampaign(id: string): Promise<Campaign | null> {
+  await delay();
+  tick();
+  const c = findCampaign(id);
+  return c ? clone(toCampaign(c)) : null;
+}
+
+// POST /admin/campaigns. 400 without a name or role, or with fewer than MIN_CAMPAIGN_DIMENSIONS dimensions.
+export async function createCampaign(input: NewCampaign): Promise<Campaign> {
+  await delay();
+  tick();
+  const name = input.name.trim();
+  const role = input.role.trim();
+  // Known ids only, kept in rubric order.
+  const dimensions = chosenDimensions(input.dimensions).map((d) => d.id);
+  if (!name) throw new ApiError(400, 'Enter a name for the campaign.');
+  if (!role) throw new ApiError(400, 'Enter the role.');
+  if (dimensions.length < MIN_CAMPAIGN_DIMENSIONS) throw new ApiError(400, `Choose at least ${MIN_CAMPAIGN_DIMENSIONS} dimensions.`);
+  const campaign: MockCampaign = { id: newId(), name, role, candidateText: input.candidateText.trim(), dimensions, status: 'open', createdAt: nowIso() };
+  CAMPAIGNS.unshift(campaign);
+  return clone(toCampaign(campaign));
+}
+
+// POST /admin/campaigns/:id/status. Closing keeps the candidates and reports; 404 for an unknown id.
+export async function setCampaignStatus(id: string, status: CampaignStatus): Promise<Campaign> {
+  await delay();
+  tick();
+  const c = findCampaign(id);
+  if (!c) throw new ApiError(404, 'No campaign with this id.');
+  c.status = status;
+  return clone(toCampaign(c));
 }

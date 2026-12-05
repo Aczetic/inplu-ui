@@ -11,7 +11,7 @@ import { CountUp, StaggerItem, StaggerList } from '@/components/dashboard/motion
 import { EmptyState } from '@/components/dashboard/page-header';
 import { StatusBadge } from '@/components/dashboard/status';
 import { api } from '@/lib/api';
-import { CATEGORIES, COMPUTED_CHECKS, DIMENSIONS, dimension, overallScore, type CategoryId, type Dimension } from '@/lib/rubric';
+import { CATEGORIES, chosenDimensions, COMPUTED_CHECKS, DIMENSIONS, dimension, overallScore, type CategoryId, type Dimension, type DimensionId } from '@/lib/rubric';
 import { scoreColor } from '@/lib/score-color';
 import { canRetryReport, plural, type Stage, type Tone } from '@/lib/stage';
 import type { Isolation, Report, ReportRow, SecretHygiene } from '@/lib/types';
@@ -19,9 +19,22 @@ import { errorWords, formatDateTime, timeAgo } from '@/lib/wording';
 import { ScoreRadar } from './score-radar';
 import { PRESS, SectionTitle, where } from './shared';
 
-export function ReportTab({ report, stage, inviteId, onChanged }: { report: ReportRow | null; stage: Stage; inviteId: string; onChanged: () => void }) {
+// `dimensions`: the campaign's chosen dimensions; without a campaign, all of them.
+export function ReportTab({
+  report,
+  stage,
+  inviteId,
+  dimensions,
+  onChanged,
+}: {
+  report: ReportRow | null;
+  stage: Stage;
+  inviteId: string;
+  dimensions?: DimensionId[];
+  onChanged: () => void;
+}) {
   if (!report) return <NoReport stage={stage} />;
-  if (report.status === 'done' && report.report) return <ReportView report={report.report} />;
+  if (report.status === 'done' && report.report) return <ReportView report={report.report} dimensions={dimensions} />;
   if (report.status === 'failed') return <Failed row={report} inviteId={inviteId} onChanged={onChanged} />;
   return <InProgress row={report} inviteId={inviteId} onChanged={onChanged} />;
 }
@@ -114,9 +127,11 @@ function Failed({ row, inviteId, onChanged }: { row: ReportRow; inviteId: string
 const HYGIENE_TONE: Record<SecretHygiene, Tone> = { green: 'green', amber: 'amber', red: 'red' };
 const ISOLATION_TONE: Record<Isolation, Tone> = { respected: 'green', violated: 'red' };
 
-function ReportView({ report }: { report: Report }) {
+function ReportView({ report, dimensions }: { report: Report; dimensions?: DimensionId[] }) {
   const { evaluation } = report;
-  const overall = overallScore(evaluation.scores);
+  // A campaign scores only the dimensions it chose; the overall score averages just those.
+  const dims = chosenDimensions(dimensions);
+  const overall = overallScore(evaluation.scores, dimensions);
   const sessions = report.transcripts.length;
 
   return (
@@ -137,7 +152,9 @@ function ReportView({ report }: { report: Report }) {
               <p className="mt-1 text-sm text-muted-foreground">Not scored</p>
             )}
             <p className="mt-1 text-xs text-muted-foreground">
-              Weighted across {plural(DIMENSIONS.length, 'dimension')}, from {plural(sessions, 'session')}.
+              {dimensions
+                ? `Weighted across the ${dims.length} of ${DIMENSIONS.length} dimensions this campaign scores, from ${plural(sessions, 'session')}.`
+                : `Weighted across ${plural(dims.length, 'dimension')}, from ${plural(sessions, 'session')}.`}
             </p>
           </div>
           <div className="space-y-3">
@@ -155,7 +172,7 @@ function ReportView({ report }: { report: Report }) {
             />
           </div>
         </div>
-        <ScoreRadar scores={evaluation.scores} />
+        <ScoreRadar scores={evaluation.scores} dimensions={dims} />
       </section>
 
       <section>
@@ -174,8 +191,8 @@ function ReportView({ report }: { report: Report }) {
         <SectionTitle description="Each score is out of 5. The line under it is what that level looks like in the rubric.">Scores</SectionTitle>
         <div className="space-y-6">
           {(Object.keys(CATEGORIES) as CategoryId[]).map((cat) => {
-            const dims = DIMENSIONS.filter((d) => d.category === cat);
-            if (dims.length === 0) return null;
+            const inCategory = dims.filter((d) => d.category === cat);
+            if (inCategory.length === 0) return null;
             return (
               <div key={cat}>
                 <div className="mb-2 flex items-baseline gap-2">
@@ -183,7 +200,7 @@ function ReportView({ report }: { report: Report }) {
                   <span className="truncate text-xs text-muted-foreground/70">{CATEGORIES[cat].description}</span>
                 </div>
                 <StaggerList className="divide-y rounded-xl border bg-card">
-                  {dims.map((d) => (
+                  {inCategory.map((d) => (
                     <StaggerItem key={d.id} className="px-4 py-3">
                       <DimensionRow d={d} score={evaluation.scores[d.id]} />
                     </StaggerItem>

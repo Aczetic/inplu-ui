@@ -4,10 +4,12 @@
 //
 // Between them the 15 candidates cover every stage of inviteStage(): invited, opened, accepted,
 // shared, analysing (queued fresh, queued stuck, running), failed (retryable and not), report ready
-// (strong, red, amber, isolation violated), expired and revoked.
+// (strong, red, amber, isolation violated), expired and revoked. Thirteen are spread over four campaigns
+// (the Platform Engineer one scores 5 of the 9 dimensions, so its reports hold only those); Sam and Mei
+// were invited outside any campaign, so their reports use all nine.
 
-import { RUBRIC_VERSION } from '../rubric';
-import type { ActivityEvent, Consent, EventKind, Report, ReportRow, SessionSummary, Stats } from '../types';
+import { DIMENSIONS, RUBRIC_VERSION } from '../rubric';
+import type { ActivityEvent, Campaign, Consent, EventKind, Report, ReportRow, SessionSummary, Stats } from '../types';
 
 export const LOADED_AT = Date.now();
 export const MINUTE = 60_000;
@@ -44,6 +46,7 @@ export type MockInvite = {
   sessions: SessionSummary[];
   events: MockEvent[];
   reportRow: ReportRow | null;
+  campaignId?: string;
   // Mock only: the report this candidate gets once a (re)started evaluation finishes.
   pendingReport?: Report;
 };
@@ -126,6 +129,63 @@ const openRow = (status: 'queued' | 'running' | 'failed', minutes: number, error
   rubricVersion: RUBRIC_VERSION,
   updatedAt: ago(minutes),
 });
+
+// ---------------------------------------------------------------------------------------------
+// Campaigns. The link, lock time and counts are worked out from the invites (see toCampaign in api.ts).
+// ---------------------------------------------------------------------------------------------
+
+export type MockCampaign = Omit<Campaign, 'link' | 'lockedAt' | 'counts'>;
+
+const CAMPAIGN_ID = {
+  backend: 'c7d2a915-4e8b-4f30-9a61-2b5e8c0d3f47',
+  frontend: 'a1f4c6e8-93b2-4d57-8e0a-6c3b9d2f1e85',
+  platform: 'e5b83d20-1c7f-4a96-b4e2-8f0d6a3c9b51',
+  data: '3f9e7b14-6d2a-4c85-a0f3-d1b7e4c82a69',
+} as const;
+
+const ALL_DIMENSIONS = DIMENSIONS.map((d) => d.id);
+
+export const CAMPAIGNS: MockCampaign[] = [
+  {
+    id: CAMPAIGN_ID.backend,
+    name: 'Senior Backend Engineer, Q1',
+    role: 'Backend Engineer',
+    candidateText:
+      'Thanks for applying. For this role we look at how you work with coding agents, using a few of your past sessions. Install the plugin below and choose which sessions to share. Nothing is shared unless you pick it.',
+    dimensions: ALL_DIMENSIONS,
+    status: 'open',
+    createdAt: ago(16000),
+  },
+  {
+    id: CAMPAIGN_ID.frontend,
+    name: 'Frontend Engineer',
+    role: 'Frontend Engineer',
+    candidateText: 'Pick two or three past sessions where you built or fixed something in a web app with a coding agent, and share those. Nothing else leaves your machine.',
+    dimensions: ALL_DIMENSIONS,
+    status: 'open',
+    createdAt: ago(20500),
+  },
+  {
+    id: CAMPAIGN_ID.platform,
+    name: 'Platform Engineer, infrastructure team',
+    role: 'Platform Engineer',
+    candidateText: 'We care most about how you debug and check your work. Share a few past sessions with a coding agent that show that, ideally ones where something broke.',
+    dimensions: ['rootCauseReasoning', 'criticalReview', 'verification', 'scopeControl', 'direction'],
+    status: 'open',
+    createdAt: ago(22000),
+  },
+  {
+    id: CAMPAIGN_ID.data,
+    name: 'Data Engineer, autumn',
+    role: 'Data Engineer',
+    candidateText: 'Share a few past sessions where you worked on data pipelines with a coding agent. You choose which ones.',
+    dimensions: ALL_DIMENSIONS,
+    status: 'closed',
+    createdAt: ago(31000),
+  },
+];
+
+export const findCampaign = (id: string) => CAMPAIGNS.find((c) => c.id === id);
 
 // ---------------------------------------------------------------------------------------------
 // Reports (rubric v2). Evidence points at a session and turn; it never quotes what was typed.
@@ -333,21 +393,18 @@ const REPORT_JORDAN: Report = {
   evaluation: {
     summary:
       'Debugged the retry logic methodically and ran the tests after each change. Twice pointed the agent at a work repository outside the interview folder and copied its retry approach instead of reasoning about this codebase. Found the real cause, a backoff that never reset, only after the copied fix failed. No secrets were shared.',
+    // Platform Engineer campaign: only its 5 dimensions are scored.
     scores: {
-      problemFraming: 3,
-      contextAndConstraints: 3,
       rootCauseReasoning: 3,
       criticalReview: 2,
-      codebaseNavigation: 4,
       verification: 4,
       scopeControl: 2,
       direction: 2,
-      understanding: 2,
     },
     secretHygieneNote: 'No secrets were found in the shared session.',
     isolationNote: 'The candidate directed the agent to read, search and run files in a work repository outside the interview folder (turns 8 and 15).',
     evidence: [
-      { transcript: 1, turn: 3, dimension: 'codebaseNavigation', why: 'ran the failing test and read the worker before editing' },
+      { transcript: 1, turn: 3, dimension: 'verification', why: 'ran the failing test before editing' },
       { transcript: 1, turn: 8, dimension: 'isolation', why: 'asked the agent to read and search another repository' },
       { transcript: 1, turn: 9, dimension: 'direction', why: 'asked the agent to copy the retry logic from the other repository' },
       { transcript: 1, turn: 12, dimension: 'criticalReview', why: 'accepted the copied change without checking it fit this queue' },
@@ -385,24 +442,21 @@ const REPORT_DEV: Report = {
   evaluation: {
     summary:
       'Planned the deploy-queue change in two steps and checked each one before moving on. Used two subagents to survey the queue code, then read the key files directly before editing. Caught a change that would have dropped jobs on restart and asked for a test for it. Left the logging cleanup the agent suggested for later.',
+    // Platform Engineer campaign: only its 5 dimensions are scored.
     scores: {
-      problemFraming: 4,
-      contextAndConstraints: 4,
       rootCauseReasoning: 4,
       criticalReview: 4,
-      codebaseNavigation: 3,
       verification: 5,
       scopeControl: 4,
       direction: 4,
-      understanding: 3,
     },
     secretHygieneNote: 'No secrets were found in the shared session.',
     isolationNote: 'All file access stayed inside the interview project folder.',
     evidence: [
       { transcript: 1, turn: 3, dimension: 'direction', why: 'split the work into two steps and set the order' },
-      { transcript: 1, turn: 7, dimension: 'codebaseNavigation', why: 'relied on subagent summaries before reading the queue code' },
       { transcript: 1, turn: 12, dimension: 'criticalReview', why: 'spotted that the change dropped in-flight jobs on restart' },
       { transcript: 1, turn: 13, dimension: 'verification', why: 'asked for a restart test and ran it before and after the fix' },
+      { transcript: 1, turn: 18, dimension: 'scopeControl', why: 'left the logging cleanup the agent suggested for a later change' },
     ],
     followUpQuestions: [
       'How did you notice the change would drop jobs on restart?',
@@ -535,21 +589,21 @@ function buildInvites(): MockInvite[] {
     // Invited: nothing has happened yet.
     makeInvite({
       id: ID.henrik, code: 'INV-5RTB-3MKD', candidateEmail: 'henrik.dahl@example.com', candidateName: 'Henrik Dahl',
-      role: 'Backend Engineer', status: 'pending', createdAt: ago(90),
+      role: 'Backend Engineer', campaignId: CAMPAIGN_ID.backend, status: 'pending', createdAt: ago(90),
       events: [ev(90, 'invite_created', { role: 'Backend Engineer' })],
     }),
 
     // Opened the plugin, has not accepted the terms yet.
     makeInvite({
       id: ID.omar, code: 'INV-4HMR-8TWC', candidateEmail: 'omar.haddad@example.com', candidateName: 'Omar Haddad',
-      role: 'Site Reliability Engineer', status: 'pending', createdAt: ago(1500), openedAt: ago(35),
-      events: [ev(1500, 'invite_created', { role: 'Site Reliability Engineer' }), opened(35)],
+      role: 'Platform Engineer', campaignId: CAMPAIGN_ID.platform, status: 'pending', createdAt: ago(1500), openedAt: ago(35),
+      events: [ev(1500, 'invite_created', { role: 'Platform Engineer' }), opened(35)],
     }),
 
     // Accepted the terms; the one upload was too large.
     makeInvite({
       id: ID.jun, code: 'INV-8JTK-3WQD', candidateEmail: 'jun.park@example.com', candidateName: 'Jun Park',
-      role: 'Frontend Engineer', status: 'accepted', createdAt: ago(2000), openedAt: ago(240), acceptedAt: ago(238),
+      role: 'Frontend Engineer', campaignId: CAMPAIGN_ID.frontend, status: 'accepted', createdAt: ago(2000), openedAt: ago(240), acceptedAt: ago(238),
       consents: [consent(238)],
       events: [
         ev(2000, 'invite_created', { role: 'Frontend Engineer' }),
@@ -562,7 +616,7 @@ function buildInvites(): MockInvite[] {
     // Shared two sessions; a third couldn't be cleaned safely.
     makeInvite({
       id: ID.riley, code: 'INV-2KJV-5TYG', candidateEmail: 'riley.chen@example.com', candidateName: 'Riley Chen',
-      role: 'Frontend Engineer', status: 'accepted', createdAt: ago(3000), openedAt: ago(70), acceptedAt: ago(68),
+      role: 'Frontend Engineer', campaignId: CAMPAIGN_ID.frontend, status: 'accepted', createdAt: ago(3000), openedAt: ago(70), acceptedAt: ago(68),
       consents: [consent(68)], sessions: [riley1, riley2],
       events: [
         ev(3000, 'invite_created', { role: 'Frontend Engineer' }),
@@ -577,7 +631,7 @@ function buildInvites(): MockInvite[] {
     // Analysing, stuck: queued for hours (the job was lost), so Retry is offered.
     makeInvite({
       id: ID.noah, code: 'INV-7MZA-3HWP', candidateEmail: 'noah.garcia@example.com', candidateName: 'Noah Garcia',
-      role: 'Data Engineer', status: 'completed', createdAt: ago(4300), openedAt: ago(400), acceptedAt: ago(398),
+      role: 'Data Engineer', campaignId: CAMPAIGN_ID.data, status: 'completed', createdAt: ago(4300), openedAt: ago(400), acceptedAt: ago(398),
       completedAt: ago(395), consents: [consent(398)], sessions: [noah1],
       events: [
         ev(4300, 'invite_created', { role: 'Data Engineer' }),
@@ -594,10 +648,10 @@ function buildInvites(): MockInvite[] {
     // Analysing: queued a few minutes ago.
     makeInvite({
       id: ID.ellen, code: 'INV-4CXN-8RPF', candidateEmail: 'ellen.cho@example.com', candidateName: 'Ellen Cho',
-      role: 'Data Scientist', status: 'completed', createdAt: ago(3500), openedAt: ago(10), acceptedAt: ago(9),
+      role: 'Data Engineer', campaignId: CAMPAIGN_ID.data, status: 'completed', createdAt: ago(3500), openedAt: ago(10), acceptedAt: ago(9),
       completedAt: ago(4), consents: [consent(9)], sessions: [{ ...ellen1, receivedAt: ago(7) }, { ...ellen2, receivedAt: ago(6) }],
       events: [
-        ev(3500, 'invite_created', { role: 'Data Scientist' }),
+        ev(3500, 'invite_created', { role: 'Data Engineer' }),
         opened(10),
         accepted(9),
         stored(ellen1, 7, 377),
@@ -611,7 +665,7 @@ function buildInvites(): MockInvite[] {
     // Analysing: running.
     makeInvite({
       id: ID.dev, code: 'INV-6GZD-2MLS', candidateEmail: 'dev.mehta@example.com', candidateName: 'Dev Mehta',
-      role: 'Platform Engineer', status: 'completed', createdAt: ago(5000), openedAt: ago(60), acceptedAt: ago(58),
+      role: 'Platform Engineer', campaignId: CAMPAIGN_ID.platform, status: 'completed', createdAt: ago(5000), openedAt: ago(60), acceptedAt: ago(58),
       completedAt: ago(54), consents: [consent(58)], sessions: [dev1],
       events: [
         ev(5000, 'invite_created', { role: 'Platform Engineer' }),
@@ -629,10 +683,10 @@ function buildInvites(): MockInvite[] {
     // Failed and retryable: the first try came back unusable; the retry hit a busy service.
     makeInvite({
       id: ID.ava, code: 'INV-9BSE-6QNC', candidateEmail: 'ava.patel@example.com', candidateName: 'Ava Patel',
-      role: 'ML Engineer', status: 'completed', createdAt: ago(8000), openedAt: ago(3100), acceptedAt: ago(3098),
+      role: 'Data Engineer', campaignId: CAMPAIGN_ID.data, status: 'completed', createdAt: ago(8000), openedAt: ago(3100), acceptedAt: ago(3098),
       completedAt: ago(3080), consents: [consent(3098)], sessions: [ava1, ava2, ava3],
       events: [
-        ev(8000, 'invite_created', { role: 'ML Engineer' }),
+        ev(8000, 'invite_created', { role: 'Data Engineer' }),
         opened(3100),
         accepted(3098),
         stored(ava1, 3096, 301),
@@ -654,10 +708,10 @@ function buildInvites(): MockInvite[] {
     // Failed, not retryable: the evaluation service isn't set up.
     makeInvite({
       id: ID.priya, code: 'INV-3QWT-7KVA', candidateEmail: 'priya.raman@example.com', candidateName: 'Priya Raman',
-      role: 'Security Engineer', status: 'completed', createdAt: ago(2600), openedAt: ago(200), acceptedAt: ago(198),
+      role: 'Backend Engineer', campaignId: CAMPAIGN_ID.backend, status: 'completed', createdAt: ago(2600), openedAt: ago(200), acceptedAt: ago(198),
       completedAt: ago(184), consents: [consent(198)], sessions: [priya1, priya2],
       events: [
-        ev(2600, 'invite_created', { role: 'Security Engineer' }),
+        ev(2600, 'invite_created', { role: 'Backend Engineer' }),
         opened(200),
         accepted(198),
         stored(priya1, 190, 455),
@@ -672,7 +726,7 @@ function buildInvites(): MockInvite[] {
     // Report ready: red secrets, isolation violated.
     makeInvite({
       id: ID.alex, code: 'INV-7K2Q-9XPA', candidateEmail: 'alex.morgan@example.com', candidateName: 'Alex Morgan',
-      role: 'Backend Engineer', status: 'completed', createdAt: ago(5760), openedAt: ago(2900), acceptedAt: ago(2895),
+      role: 'Backend Engineer', campaignId: CAMPAIGN_ID.backend, status: 'completed', createdAt: ago(5760), openedAt: ago(2900), acceptedAt: ago(2895),
       completedAt: ago(2888), consents: [consent(2895)], sessions: [alex1, alex2],
       events: [
         ev(5760, 'invite_created', { role: 'Backend Engineer' }),
@@ -729,7 +783,7 @@ function buildInvites(): MockInvite[] {
     // Report ready: no secrets, but work outside the project.
     makeInvite({
       id: ID.jordan, code: 'INV-3DFN-6YBE', candidateEmail: 'jordan.lee@example.com', candidateName: 'Jordan Lee',
-      role: 'Platform Engineer', status: 'completed', createdAt: ago(21500), openedAt: ago(21300), acceptedAt: ago(21290),
+      role: 'Platform Engineer', campaignId: CAMPAIGN_ID.platform, status: 'completed', createdAt: ago(21500), openedAt: ago(21300), acceptedAt: ago(21290),
       completedAt: ago(18884), consents: [consent(21290)], sessions: [jordan1],
       events: [
         ev(21500, 'invite_created', { role: 'Platform Engineer' }),
@@ -747,14 +801,14 @@ function buildInvites(): MockInvite[] {
     // Expired: opened the plugin once with an old build, never accepted.
     makeInvite({
       id: ID.kim, code: 'INV-9GVL-2SJU', candidateEmail: 'kim.nguyen@example.com', candidateName: 'Kim Nguyen',
-      role: 'Data Engineer', status: 'expired', createdAt: ago(30240), openedAt: ago(25000),
+      role: 'Data Engineer', campaignId: CAMPAIGN_ID.data, status: 'expired', createdAt: ago(30240), openedAt: ago(25000),
       events: [ev(30240, 'invite_created', { role: 'Data Engineer' }), ev(25000, 'invite_opened', { pluginVersion: null })],
     }),
 
     // Revoked after one session was shared; a later upload was refused.
     makeInvite({
       id: ID.pablo, code: 'INV-6HXR-4BMT', candidateEmail: 'pablo.ruiz@example.com', candidateName: 'Pablo Ruiz',
-      role: 'Backend Engineer', status: 'revoked', createdAt: ago(8640), openedAt: ago(7000), acceptedAt: ago(6990),
+      role: 'Backend Engineer', campaignId: CAMPAIGN_ID.backend, status: 'revoked', createdAt: ago(8640), openedAt: ago(7000), acceptedAt: ago(6990),
       revokedAt: ago(6000), consents: [consent(6990)], sessions: [pablo1],
       events: [
         ev(8640, 'invite_created', { role: 'Backend Engineer' }),

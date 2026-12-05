@@ -69,6 +69,10 @@ export function inviteStage(inv: Pick<InviteRow, 'status' | 'completedAt' | 'exp
   return { key: 'invited', label: 'Invited', tone: 'neutral', reached: 1 };
 }
 
+// A report with a red flag: secrets typed or sent, or files touched outside the project.
+export const isFlagged = (inv: Pick<InviteRow, 'report'>) =>
+  inv.report?.status === 'done' && (inv.report.secretHygiene === 'red' || inv.report.isolation === 'violated');
+
 // A report may be retried when it failed (unless retrying can't help), or when it has sat in queued or
 // running for over 20 minutes. The backend applies the same rule (spec §7.2).
 const STUCK_AFTER_MS = 20 * 60_000;

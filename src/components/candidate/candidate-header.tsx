@@ -25,7 +25,7 @@ import { PRESS, type CandidateData } from './shared';
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong. Try again.');
 
 export function CandidateHeader({ data, stage, name, onChanged }: { data: CandidateData; stage: Stage; name: string; onChanged: () => void }) {
-  const { invite } = data;
+  const { invite, campaign } = data;
   const [busy, setBusy] = useState<null | 'resend' | 'revoke'>(null);
   const [revokeOpen, setRevokeOpen] = useState(false);
 
@@ -74,6 +74,15 @@ export function CandidateHeader({ data, stage, name, onChanged }: { data: Candid
             </a>
             <span aria-hidden>·</span>
             <span>{invite.role}</span>
+            {campaign && (
+              <>
+                <span aria-hidden>·</span>
+                <Link href={`/dashboard/campaigns/${campaign.id}`} className="truncate underline decoration-muted-foreground/40 underline-offset-4 hover:text-foreground hover:decoration-foreground">
+                  <span className="sr-only">Campaign: </span>
+                  {campaign.name}
+                </Link>
+              </>
+            )}
             <span aria-hidden>·</span>
             <CopyCode code={invite.code} />
           </div>

@@ -31,7 +31,9 @@ type State = { kind: 'loading' } | { kind: 'missing' } | { kind: 'error' } | { k
 async function load(id: string): Promise<State> {
   const [invite, events, report] = await Promise.all([api.getInvite(id), api.listInviteEvents(id), api.getReport(id)]);
   if (!invite) return { kind: 'missing' };
-  return { kind: 'ready', data: { invite, events, report } };
+  // Campaigns aren't in the backend yet; if the campaign can't be loaded, show the page without it.
+  const campaign = invite.campaignId ? await api.getCampaign(invite.campaignId).catch(() => null) : null;
+  return { kind: 'ready', data: { invite, events, report, campaign } };
 }
 
 export function CandidateView({ id }: { id: string }) {
@@ -74,7 +76,7 @@ export function CandidateView({ id }: { id: string }) {
 }
 
 function Loaded({ data, onChanged }: { data: CandidateData; onChanged: () => void }) {
-  const { invite, events, report } = data;
+  const { invite, events, report, campaign } = data;
   const stage = inviteStage(invite);
   const name = displayName(invite);
   const done = report?.status === 'done' ? report.report : null;
@@ -111,7 +113,7 @@ function Loaded({ data, onChanged }: { data: CandidateData; onChanged: () => voi
           {TABS.map((t) => (
             <TabsContent key={t} value={t}>
               <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease: 'easeOut' }}>
-                {t === 'report' && <ReportTab report={report} stage={stage} inviteId={invite.id} onChanged={onChanged} />}
+                {t === 'report' && <ReportTab report={report} stage={stage} inviteId={invite.id} dimensions={campaign?.dimensions} onChanged={onChanged} />}
                 {t === 'security' && <SecurityTab report={done} sessions={invite.sessions} />}
                 {t === 'sessions' && <SessionsTab sessions={invite.sessions} report={done} />}
               </motion.div>

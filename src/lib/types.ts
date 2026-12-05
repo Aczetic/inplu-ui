@@ -26,6 +26,7 @@ export type InviteRow = {
   sessions: number;
   lastActivityAt: string | null;
   report: { status: ReportStatus; secretHygiene?: SecretHygiene; isolation?: Isolation; overall?: number } | null;
+  campaignId?: string; // UI-only for now, like Campaign below; missing for invites outside a campaign
 };
 
 export type Consent = { termsVersion: string; acceptedAt: string; pluginVersion: string | null; ip: string | null };
@@ -111,3 +112,23 @@ export type ReportRow = {
   rubricVersion: string | null;
   updatedAt: string;
 };
+
+// A campaign: one job opening, with its own careers-page link and the rubric dimensions it is scored on.
+// UI ahead of the backend: only the mock has campaigns for now. The backend adds them later with this
+// same shape, and until then the live API answers 501 (src/lib/live/api.ts).
+export type CampaignStatus = 'open' | 'closed';
+export type Campaign = {
+  id: string;
+  name: string; // e.g. "Senior Backend Engineer, Q1"
+  role: string;
+  candidateText: string; // shown to candidates on the downloads page
+  dimensions: DimensionId[]; // chosen from src/lib/rubric.ts, at least MIN_CAMPAIGN_DIMENSIONS, in rubric order
+  status: CampaignStatus; // closed: no new candidates can start; existing ones keep their reports
+  createdAt: string;
+  lockedAt: string | null; // first submission; the dimensions can't change after it
+  link: string; // careers-page link, relative: /start?c=<id>
+  counts: { applied: number; submitted: number; reportsReady: number; flagged: number };
+};
+
+// POST /admin/campaigns (once the backend has it)
+export type NewCampaign = Pick<Campaign, 'name' | 'role' | 'candidateText' | 'dimensions'>;

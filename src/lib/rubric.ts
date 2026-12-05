@@ -160,13 +160,20 @@ export const COMPUTED_CHECKS = [
   },
 ] as const;
 
+// A campaign scores at least this many dimensions (all of them by default).
+export const MIN_CAMPAIGN_DIMENSIONS = 3;
+
 export const dimension = (id: string) => DIMENSIONS.find((d) => d.id === id);
 
-// Weighted average of the scores present, rounded to one decimal; null if none.
-export function overallScore(scores: Partial<Record<DimensionId, number>>): number | null {
+// The dimensions a campaign scores, in rubric order; all of them when there's no campaign (ids undefined).
+export const chosenDimensions = (ids?: DimensionId[]): Dimension[] => (ids ? DIMENSIONS.filter((d) => ids.includes(d.id)) : DIMENSIONS);
+
+// Weighted average of the scores present, rounded to one decimal; null if none. With `ids` (a campaign's
+// dimensions), only those count, so a report holding all nine still gets the campaign's overall.
+export function overallScore(scores: Partial<Record<DimensionId, number>>, ids?: DimensionId[]): number | null {
   let total = 0;
   let weights = 0;
-  for (const d of DIMENSIONS) {
+  for (const d of chosenDimensions(ids)) {
     const score = scores[d.id];
     if (typeof score === 'number') {
       total += score * d.weight;

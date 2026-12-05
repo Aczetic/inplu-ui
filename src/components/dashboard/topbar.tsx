@@ -39,18 +39,37 @@ function CandidateCrumb({ id }: { id: string }) {
   return <span className="truncate font-medium">{name ?? 'Candidate'}</span>;
 }
 
+function CampaignCrumb({ id }: { id: string }) {
+  const [name, setName] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api
+      .getCampaign(id)
+      .then((c) => live && setName(c?.name ?? 'Campaign'))
+      .catch(() => live && setName('Campaign'));
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  return <span className="truncate font-medium">{name ?? 'Campaign'}</span>;
+}
+
 function Crumbs() {
   const pathname = usePathname();
   const nav = activeNav(pathname);
-  const detail = pathname.match(/^\/dashboard\/candidates\/([^/]+)/);
-  if (detail && nav) {
+  const candidate = pathname.match(/^\/dashboard\/candidates\/([^/]+)/);
+  const campaign = pathname.match(/^\/dashboard\/campaigns\/([^/]+)/);
+  if ((candidate || campaign) && nav) {
+    let current = <span className="truncate font-medium">New campaign</span>;
+    if (candidate) current = <CandidateCrumb id={decodeURIComponent(candidate[1])} />;
+    else if (campaign && campaign[1] !== 'new') current = <CampaignCrumb id={decodeURIComponent(campaign[1])} />;
     return (
       <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
         <Link href={nav.href} className="hidden text-muted-foreground hover:text-foreground sm:inline">
           {nav.label}
         </Link>
         <ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground sm:block" aria-hidden />
-        <CandidateCrumb id={decodeURIComponent(detail[1])} />
+        {current}
       </nav>
     );
   }

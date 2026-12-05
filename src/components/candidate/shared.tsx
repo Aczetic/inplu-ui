@@ -3,12 +3,13 @@
 // Small pieces shared by the candidate page's sections.
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { timeAgo } from '@/lib/wording';
-import type { ActivityEvent, InviteDetail, ReportRow } from '@/lib/types';
+import type { ActivityEvent, Campaign, InviteDetail, ReportRow } from '@/lib/types';
 
 export type CandidateData = {
   invite: InviteDetail;
   events: ActivityEvent[];
   report: ReportRow | null;
+  campaign: Campaign | null; // the invite's campaign, if it has one
 };
 
 // "Session 2 · turn 14"
