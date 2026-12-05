@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en" data-type="software">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Interview Eval: candidates and their progress</title>
+<meta name="description" content="Every candidate you have invited, how far they got, and a new invite in two fields.">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<meta name="theme-color" content="#f7f9fa">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230d7480'/%3E%3Cpath d='M7 7v6a5 5 0 0 0 10 0V7' fill='none' stroke='white' stroke-width='2.4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+
+<body>
+
+<!-- ====================================================================
+     HEADER (team pages: Candidates · Activity; aria-current marks this page)
+     ==================================================================== -->
+<header class="site-header nav">
+  <div class="wrap">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div id="sr-status" class="visually-hidden" aria-live="polite"></div>
+    <a class="brand" href="candidates.html"><span class="brand__mark" aria-hidden="true"></span><span data-product-name>Interview Eval</span></a>
+    <button type="button" class="btn nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <ul>
+        <li><a href="candidates.html" aria-current="page">Candidates</a></li>
+        <li><a href="activity.html">Activity</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="app-main">
+  <div class="wrap">
+
+    <!-- ---------- HEADING + NEW INVITE ---------- -->
+    <div class="page-head page-head--row">
+      <div class="stack-sm">
+        <h1>Candidates</h1>
+        <p class="lead">Everyone you have invited, and how far they got.</p>
+      </div>
+      <button type="button" class="btn btn--primary" id="new-btn">New invite</button>
+    </div>
+
+    <!-- ---------- SEARCH + STAGE FILTER ---------- -->
+    <div class="list-tools">
+      <div class="field">
+        <label for="list-search">Search email, role or code</label>
+        <input id="list-search" type="search" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="list-stage">Stage</label>
+        <select id="list-stage">
+          <option value="all">All stages</option>
+          <!-- Filled from STAGE_FILTERS (common.js). -->
+        </select>
+      </div>
+    </div>
+    <p class="list-count" id="list-count" aria-live="polite"></p>
+
+    <!-- ---------- LIST ---------- -->
+    <div class="table-wrap">
+      <table class="cand-table table--stack">
+        <caption class="visually-hidden">Candidates, newest invite first</caption>
+        <thead>
+          <tr>
+            <th scope="col">Candidate</th>
+            <th scope="col">Code</th>
+            <th scope="col">Progress</th>
+            <th scope="col">Last activity</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody id="list-body">
+          <tr><td colspan="5" class="muted">Loading candidates…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</main>
+
+<!-- ====================================================================
+     NEW INVITE DIALOG
+     Step 1: email and role. Step 2: the code and the message to send.
+     ==================================================================== -->
+<dialog id="new-dialog" aria-labelledby="new-title">
+  <div id="new-step-form">
+    <h2 id="new-title">New invite</h2>
+    <form id="new-form" novalidate>
+      <div class="field">
+        <label for="new-email">Candidate email</label>
+        <input id="new-email" type="email" autocomplete="off" spellcheck="false" placeholder="name@company.com" aria-describedby="new-email-error" autofocus>
+        <p id="new-email-error" class="field__error"></p>
+      </div>
+      <div class="field">
+        <label for="new-role">Role</label>
+        <input id="new-role" type="text" autocomplete="off" placeholder="Backend Engineer" aria-describedby="new-role-error">
+        <p id="new-role-error" class="field__error"></p>
+      </div>
+      <p id="new-status" class="small muted" role="status"></p>
+      <div class="btn-row" style="justify-content: flex-end">
+        <button type="button" class="btn" id="new-cancel">Cancel</button>
+        <button type="submit" class="btn btn--primary" id="new-submit">Create invite</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="new-step-done" class="new-code" hidden>
+    <h2 id="new-done-title" tabindex="-1">Invite created</h2>
+    <p id="new-done-for" class="muted"></p>
+    <p class="new-code__value" id="new-code-value"></p>
+    <p id="new-done-valid" class="small muted"></p>
+    <div class="btn-row btn-row--start">
+      <button type="button" class="btn" data-copy="new-code-value">Copy code</button>
+      <button type="button" class="btn" data-copy="new-message">Copy invite message</button>
+    </div>
+    <details class="message">
+      <summary class="link">Show the message</summary>
+      <div class="cmd"><pre id="new-message"></pre></div>
+    </details>
+    <div class="btn-row" style="justify-content: flex-end">
+      <button type="button" class="btn btn--primary" id="new-done">Done</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- ====================================================================
+     REVOKE DIALOG (logic in setupRevokeDialog, common.js)
+     ==================================================================== -->
+<dialog id="revoke-dialog" aria-labelledby="revoke-title" aria-describedby="revoke-desc">
+  <h2 id="revoke-title">Revoke this code?</h2>
+  <p id="revoke-desc">The candidate can no longer use this code. Nothing they already shared is deleted.</p>
+  <p id="revoke-error" class="field__error" role="alert" style="margin-top: var(--s-3)"></p>
+  <div class="btn-row">
+    <button type="button" class="btn" id="revoke-cancel">Keep the code</button>
+    <button type="button" class="btn btn--primary" id="revoke-confirm">Revoke code</button>
+  </div>
+</dialog>
+
+<script src="assets/common.js"></script>
+<script src="assets/api.js"></script>
+<script>
+'use strict';
+
+/* ======================================================================
+   1. STATE + ELEMENTS
+   ====================================================================== */
+
+let invites = [];        // from api.listInvites()
+let highlightId = null;  // a just-created invite, briefly marked
+
+const listBody    = document.getElementById('list-body');
+const listCount   = document.getElementById('list-count');
+const searchInput = document.getElementById('list-search');
+const stageSelect = document.getElementById('list-stage');
+
+const candidateUrl = (id) => `candidate.html?id=${encodeURIComponent(id)}`;
+
+
+/* ======================================================================
+   2. LIST
+   ====================================================================== */
+
+async function loadInvites() {
+  try {
+    invites = await api.listInvites();
+    renderList();
+  } catch (err) {
+    listBody.innerHTML = `<tr><td colspan="5"><div class="notice notice--red"><p>The candidates could not be loaded. Reload the page to try again.</p></div></td></tr>`;
+  }
+}
+
+// Search matches email, role or code; the filter matches the stage key (common.js inviteStage).
+function matchesFilters(inv) {
+  const q = searchInput.value.trim().toLowerCase();
+  const textOk = !q || [inv.candidateEmail, inv.role, inv.code].some((v) => String(v || '').toLowerCase().includes(q));
+  return textOk && (stageSelect.value === 'all' || stageSelect.value === inviteStage(inv).key);
+}
+
+function renderList() {
+  const shown = invites.filter(matchesFilters);
+  listCount.textContent = `${shown.length} of ${plural(invites.length, 'candidate')}`;
+
+  if (shown.length === 0) {
+    listBody.innerHTML = `
+      <tr><td colspan="5">
+        <div class="state" style="padding: var(--s-4) 0">
+          <p>No candidates match your search.</p>
+          <button type="button" class="btn" id="clear-filters">Clear search</button>
+        </div>
+      </td></tr>`;
+    document.getElementById('clear-filters').addEventListener('click', () => {
+      searchInput.value = '';
+      stageSelect.value = 'all';
+      renderList();
+      searchInput.focus();
+    });
+    return;
+  }
+  listBody.innerHTML = shown.map(rowHtml).join('');
+}
+
+function rowHtml(inv) {
+  const revoke = canRevoke(inv)
+    ? `<button type="button" class="btn" data-revoke="${esc(inv.id)}" aria-label="Revoke ${esc(inv.code)}">Revoke</button>`
+    : '';
+  return `
+    <tr data-id="${esc(inv.id)}" class="${inv.id === highlightId ? 'is-new' : ''}">
+      <td>
+        <div class="cell-main">
+          <a class="cand-link" href="${candidateUrl(inv.id)}">${esc(inv.candidateEmail)}</a>
+          <span class="small muted">${esc(inv.role)}</span>
+        </div>
+      </td>
+      <td data-label="Code"><span class="cell-code">${esc(inv.code)}</span></td>
+      <td data-label="Progress">${progressHtml(inviteStage(inv))}</td>
+      <td data-label="Last activity" class="small">${timeTag(inv.lastActivityAt)}</td>
+      <td>${revoke}</td>
+    </tr>`;
+}
+
+// A click anywhere on a row opens the candidate, except on its link or button.
+function onListClick(event) {
+  const revokeBtn = event.target.closest('[data-revoke]');
+  if (revokeBtn) {
+    openRevoke(invites.find((i) => i.id === revokeBtn.dataset.revoke), revokeBtn);
+    return;
+  }
+  if (event.target.closest('a, button')) return;
+  const row = event.target.closest('tr[data-id]');
+  if (row) location.href = candidateUrl(row.dataset.id);
+}
+
+
+/* ======================================================================
+   3. NEW INVITE
+   Errors are checked on submit and shown under their own field.
+   ====================================================================== */
+
+const newDialog = document.getElementById('new-dialog');
+const newForm   = document.getElementById('new-form');
+const newEmail  = document.getElementById('new-email');
+const newRole   = document.getElementById('new-role');
+const newStatus = document.getElementById('new-status');
+const newSubmit = document.getElementById('new-submit');
+const newBtn    = document.getElementById('new-btn');
+const EMAIL_RE  = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function setFieldError(input, message) {
+  document.getElementById(`${input.id}-error`).textContent = message;
+  input.setAttribute('aria-invalid', message ? 'true' : 'false');
+}
+
+function openNewInvite() {
+  newForm.reset();
+  setFieldError(newEmail, '');
+  setFieldError(newRole, '');
+  newStatus.textContent = '';
+  document.getElementById('new-step-form').hidden = false;
+  document.getElementById('new-step-done').hidden = true;
+  newDialog.showModal();
+  newEmail.focus();
+}
+
+function closeNewInvite() {
+  newDialog.close();
+  newBtn.focus();
+}
+
+async function onCreate(event) {
+  event.preventDefault();
+  const email = newEmail.value.trim();
+  const role = newRole.value.trim();
+  const emailMsg = !email ? "Enter the candidate's email address."
+    : !EMAIL_RE.test(email) ? 'Enter an email address with an @ and a domain, such as name@company.com.' : '';
+  const roleMsg = role ? '' : 'Enter the role, such as Backend Engineer.';
+  setFieldError(newEmail, emailMsg);
+  setFieldError(newRole, roleMsg);
+  if (emailMsg || roleMsg) {
+    newStatus.textContent = emailMsg && roleMsg ? '2 fields need a fix.' : 'One field needs a fix.';
+    (emailMsg ? newEmail : newRole).focus();
+    return;
+  }
+
+  newSubmit.disabled = true;
+  newStatus.textContent = 'Creating the invite…';
+  try {
+    const created = await api.createInvite({ candidateEmail: email, role });
+    newStatus.textContent = '';
+    showCreated({ ...created, candidateEmail: email, role });
+    highlightId = created.id;
+    await loadInvites(); // the new invite is newest, so it lands at the top
+  } catch (err) {
+    newStatus.textContent = err.message || 'The invite could not be created. Try again.';
+  } finally {
+    newSubmit.disabled = false;
+  }
+}
+
+// Step 2 of the dialog: the code, its expiry and the message to send.
+function showCreated(inv) {
+  document.getElementById('new-step-form').hidden = true;
+  document.getElementById('new-step-done').hidden = false;
+  document.getElementById('new-done-for').textContent = `${inv.candidateEmail} · ${inv.role}`;
+  document.getElementById('new-code-value').textContent = inv.code;
+  document.getElementById('new-done-valid').textContent = `Valid until ${formatDate(inv.expiresAt)}`;
+  document.getElementById('new-message').textContent = inviteMessage(inv);
+  document.getElementById('new-done-title').focus();
+  announce(`Invite ${inv.code} created.`);
+}
+
+
+/* ======================================================================
+   4. REVOKE
+   ====================================================================== */
+
+const openRevoke = setupRevokeDialog((inv, result) => {
+  const row = invites.find((i) => i.id === inv.id);
+  row.status = result.status;
+  row.revokedAt = result.revokedAt;
+  row.lastActivityAt = result.revokedAt;
+  renderList();
+  const link = listBody.querySelector(`tr[data-id="${CSS.escape(inv.id)}"] .cand-link`);
+  if (link) link.focus();
+});
+
+
+/* ======================================================================
+   5. INIT
+   ====================================================================== */
+
+stageSelect.insertAdjacentHTML('beforeend', STAGE_FILTERS.map(([key, label]) => `<option value="${key}">${esc(label)}</option>`).join(''));
+searchInput.addEventListener('input', renderList);
+stageSelect.addEventListener('change', renderList);
+listBody.addEventListener('click', onListClick);
+newBtn.addEventListener('click', openNewInvite);
+newForm.addEventListener('submit', onCreate);
+document.getElementById('new-cancel').addEventListener('click', closeNewInvite);
+document.getElementById('new-done').addEventListener('click', closeNewInvite);
+newDialog.addEventListener('cancel', (e) => { e.preventDefault(); closeNewInvite(); }); // Esc
+setupCopyButtons(newDialog);
+setInterval(() => refreshTimes(listBody), 30000); // keep "5 min ago" current
+loadInvites();
+</script>
+</body>
+</html>

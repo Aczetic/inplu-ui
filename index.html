@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en" data-type="software">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Interview Eval: share your Claude Code sessions for a technical interview</title>
+<meta name="description" content="A Claude Code plugin that sends the coding sessions you pick to the team interviewing you, with secrets and your username removed first.">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<meta name="theme-color" content="#f7f9fa">
+<meta property="og:title" content="Interview Eval">
+<meta property="og:description" content="Share the Claude Code sessions you pick with the team interviewing you.">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230d7480'/%3E%3Cpath d='M7 7v6a5 5 0 0 0 10 0V7' fill='none' stroke='white' stroke-width='2.4'/%3E%3C/svg%3E">
+<!-- The hero enters once on load (CSS only, skipped under reduced motion). -->
+<script>document.documentElement.classList.add('m-enter');</script>
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+
+<body>
+
+<!-- ====================================================================
+     HEADER (public page: links to its own sections only)
+     ==================================================================== -->
+<header class="site-header nav">
+  <div class="wrap">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div id="sr-status" class="visually-hidden" aria-live="polite"></div>
+    <a class="brand" href="index.html"><span class="brand__mark" aria-hidden="true"></span><span data-product-name>Interview Eval</span></a>
+    <button type="button" class="btn nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <ul>
+        <li><a href="#privacy">Privacy</a></li>
+        <li><a href="#install">Install</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+
+<!-- ====================================================================
+     HERO
+     Text on columns 1–5, the share command on columns 7–12 (hidden on phones).
+     ==================================================================== -->
+<section class="hero" aria-labelledby="hero-title" data-enter>
+  <div class="wrap">
+  <div class="hero-text grid12">
+    <div class="hero__text span-5">
+      <h1 id="hero-title">Share your Claude Code sessions with your interviewer</h1>
+      <p class="lead">Install the plugin, accept the terms and pick the sessions to send. Secrets and your username are removed before anything is stored. Each invite is valid for 14 days.</p>
+      <div class="btn-row">
+        <a class="btn btn--primary" href="#install">Get the plugin</a>
+        <a class="btn" href="#privacy">See what is shared</a>
+      </div>
+    </div>
+
+    <!-- The share command as a candidate sees it: a picture of the product, not page copy. -->
+    <div class="terminal start-7" data-visual role="img" aria-label="The share command lists three sessions. Two are shared and one stays on the computer.">
+      <div class="terminal__bar" aria-hidden="true"><span></span><span></span><span></span></div>
+<pre aria-hidden="true"><span class="t-cmd">&gt; /interview-eval:share</span>
+<span class="t-dim">Invite INV-7K2Q-9XPA · Backend Engineer</span>
+<span class="t-dim">Terms v1 accepted</span>
+
+ #  Project        Date     Prompts    Size
+ 1  rate-limiter   1 Dec         23  178 KB
+ 2  payments-api   28 Nov        41  393 KB
+ 3  blog           20 Nov         9   40 KB
+
+Share rate-limiter (23 prompts)?   <span class="t-ok">Yes</span>
+Share payments-api (41 prompts)?   <span class="t-no">No</span>
+Share blog (9 prompts)?            <span class="t-ok">Yes</span>
+
+Uploading 1/2 · rate-limiter      <span class="t-ok">done</span>
+Uploading 2/2 · blog              <span class="t-ok">done</span>
+<span class="t-cmd">Shared 2 of 3 sessions.</span></pre>
+    </div>
+  </div>
+  </div>
+</section>
+
+<!-- ====================================================================
+     PRIVACY
+     Rows on columns 1–5; a secret before and after cleaning on 7–12.
+     ==================================================================== -->
+<section class="screen screen--alt" id="privacy" aria-labelledby="privacy-title" style="--hm: 2">
+  <div class="wrap grid12">
+    <div class="span-5">
+      <div class="section-head">
+        <h2 id="privacy-title">What happens to your sessions</h2>
+        <p class="lead">Only the sessions you approve are uploaded, and they are cleaned before storage.</p>
+      </div>
+      <ul class="rows">
+        <li><strong>Sessions you approve</strong><p>The rest never leave your computer.</p></li>
+        <li><strong>Secrets</strong><p>API keys, passwords and tokens are replaced before storage.</p></li>
+        <li><strong>Your username</strong><p>Cut from every file path.</p></li>
+        <li><strong>The original files</strong><p>Cleaned in memory. Only the cleaned copy is kept.</p></li>
+        <li><strong>What the review notes</strong><p>Secrets you paste, and files read outside your interview folder.</p></li>
+        <li><strong>Retention</strong><p>Deleted after the retention period.</p></li>
+      </ul>
+    </div>
+
+    <!-- One secret before and after cleaning: product output, not page copy. -->
+    <div class="terminal redact start-7" data-visual role="img" aria-label="A Stripe key typed into a session is stored as a redaction marker, and the reviewer sees only a masked preview.">
+      <div class="terminal__bar" aria-hidden="true"><span></span><span></span><span></span></div>
+<pre aria-hidden="true"><span class="t-label">In your session, turn 5</span>
+STRIPE_SECRET_KEY=<span class="t-secret">sk_live_EXAMPLE_NOT_A_REAL_KEY</span>
+
+<span class="t-label">Stored on the server</span>
+STRIPE_SECRET_KEY=<span class="t-clean">[REDACTED:stripe-access-token]</span>
+
+<span class="t-label">What the reviewer sees</span>
+Stripe live key
+Typed by the candidate in a prompt
+Session 2 · turn 5 · <span class="t-clean">sk_****KEY</span></pre>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================
+     INSTALL
+     What you need on columns 1–5; the commands on 7–12. Copy buttons
+     use data-copy="<id of the <pre>>" (setupCopyButtons in common.js).
+     ==================================================================== -->
+<section class="screen" id="install" aria-labelledby="install-title" style="--hm: 2">
+  <div class="wrap grid12">
+    <div class="span-5">
+      <div class="section-head" style="margin-bottom: 0">
+        <h2 id="install-title">Install the plugin in two commands</h2>
+        <p class="lead">Run them in a terminal, then start the share command inside Claude Code.</p>
+      </div>
+      <ul class="needs">
+        <li>Claude Code, signed in</li>
+        <li>Node 18 or later</li>
+        <li>The invite code from your email</li>
+      </ul>
+    </div>
+
+    <div class="terminal install-frame frame start-7">
+      <div class="terminal__bar" aria-hidden="true"><span></span><span></span><span></span></div>
+    <ol class="install">
+      <li>
+        <p class="step-title" id="step1"><span class="step-num">Step 1</span> Add the plugin source</p>
+        <div class="cmd">
+          <pre id="cmd1">claude plugin marketplace add example-org/claude-plugins</pre>
+          <button type="button" class="copy-btn" data-copy="cmd1" aria-describedby="step1">Copy</button>
+        </div>
+      </li>
+      <li>
+        <p class="step-title" id="step2"><span class="step-num">Step 2</span> Install the plugin</p>
+        <div class="cmd">
+          <pre id="cmd2">claude plugin install interview-eval@example-org</pre>
+          <button type="button" class="copy-btn" data-copy="cmd2" aria-describedby="step2">Copy</button>
+        </div>
+        <p class="small muted">Claude Code asks for your invite code. To give it in the same command:</p>
+        <div class="cmd">
+          <pre id="cmd3">claude plugin install interview-eval@example-org --config invite_code=INV-XXXX-XXXX</pre>
+          <button type="button" class="copy-btn" data-copy="cmd3" aria-label="Copy the install command with an invite code">Copy</button>
+        </div>
+      </li>
+      <li>
+        <p class="step-title" id="step3"><span class="step-num">Step 3</span> Start the share command</p>
+        <div class="cmd">
+          <pre id="cmd4">/interview-eval:share</pre>
+          <button type="button" class="copy-btn" data-copy="cmd4" aria-describedby="step3">Copy</button>
+        </div>
+        <p class="small muted">It checks your code, shows the terms, then lists your sessions.</p>
+      </li>
+    </ol>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<!-- ====================================================================
+     CLOSING (the close, then the links and legal row)
+     ==================================================================== -->
+<footer class="closing">
+  <div class="wrap">
+    <div class="closing__row grid12">
+      <div class="closing__close span-6">
+        <h2>Install the plugin when your invite arrives</h2>
+        <p class="lead">Your invite email has the code. The share command shows your role and the terms before anything is sent.</p>
+        <div class="btn-row">
+          <a class="btn btn--primary" href="#install">Get the plugin</a>
+        </div>
+      </div>
+      <dl class="faq start-7">
+        <div>
+          <dt>Can I share only some sessions?</dt>
+          <dd>Yes. The share command asks about each one, and the ones you turn down stay on your computer.</dd>
+        </div>
+        <div>
+          <dt>Can I share a session again?</dt>
+          <dd>Yes, until you submit. The new copy replaces the earlier one.</dd>
+        </div>
+        <div>
+          <dt>Are there sessions it can't send?</dt>
+          <dd>Sessions over 100 MB are listed but skipped. A file is sent whole or not at all.</dd>
+        </div>
+      </dl>
+    </div>
+    <div class="closing__legal">
+      <p><span data-product-name>Interview Eval</span> · 2026</p>
+      <ul>
+        <li><a href="#privacy">Privacy</a></li>
+        <li><a href="#install">Install</a></li>
+        <li><a href="candidates.html">For hiring teams</a></li>
+      </ul>
+    </div>
+  </div>
+</footer>
+
+<script src="assets/common.js"></script>
+<script>
+'use strict';
+/* ======================================================================
+   INIT: copy buttons for the install commands.
+   ====================================================================== */
+setupCopyButtons();
+</script>
+</body>
+</html>

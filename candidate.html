@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en" data-type="software">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Interview Eval: candidate progress and report</title>
+<meta name="description" content="One candidate's progress, report, confidential data, files outside the project and shared sessions.">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<meta name="theme-color" content="#f7f9fa">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230d7480'/%3E%3Cpath d='M7 7v6a5 5 0 0 0 10 0V7' fill='none' stroke='white' stroke-width='2.4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+
+<body>
+
+<!-- ====================================================================
+     HEADER (team pages: Candidates · Activity)
+     ==================================================================== -->
+<header class="site-header nav">
+  <div class="wrap">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div id="sr-status" class="visually-hidden" aria-live="polite"></div>
+    <a class="brand" href="candidates.html"><span class="brand__mark" aria-hidden="true"></span><span data-product-name>Interview Eval</span></a>
+    <button type="button" class="btn nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <ul>
+        <li><a href="candidates.html" aria-current="true">Candidates</a></li>
+        <li><a href="activity.html">Activity</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="app-main">
+  <div class="wrap">
+    <a class="back-link" href="candidates.html">&larr; All candidates</a>
+    <div id="cand-root">
+      <p class="muted">Loading the candidate…</p>
+    </div>
+  </div>
+</main>
+
+<!-- ====================================================================
+     REVOKE DIALOG (logic in setupRevokeDialog, common.js)
+     ==================================================================== -->
+<dialog id="revoke-dialog" aria-labelledby="revoke-title" aria-describedby="revoke-desc">
+  <h2 id="revoke-title">Revoke this code?</h2>
+  <p id="revoke-desc">The candidate can no longer use this code. Nothing they already shared is deleted.</p>
+  <p id="revoke-error" class="field__error" role="alert" style="margin-top: var(--s-3)"></p>
+  <div class="btn-row">
+    <button type="button" class="btn" id="revoke-cancel">Keep the code</button>
+    <button type="button" class="btn btn--primary" id="revoke-confirm">Revoke code</button>
+  </div>
+</dialog>
+
+<script src="assets/common.js"></script>
+<script src="assets/api.js"></script>
+<script>
+'use strict';
+
+/* ======================================================================
+   1. STATE
+   ====================================================================== */
+
+const inviteId = new URLSearchParams(location.search).get('id');
+const root = document.getElementById('cand-root');
+
+let invite = null;     // api.getInvite
+let events = [];       // api.listInviteEvents
+let reportRow = null;  // api.getReport, when the invite has a report
+let stage = null;      // inviteStage(invite)
+
+const TABS = [
+  { key: 'report', label: 'Report' },
+  { key: 'confidential', label: 'Confidential data' },
+  { key: 'files', label: 'Files outside the project' },
+  { key: 'sessions', label: 'Sessions' },
+];
+
+
+/* ======================================================================
+   2. LOAD
+   ====================================================================== */
+
+async function load() {
+  if (!inviteId) return renderNotFound();
+  try {
+    [invite, events] = await Promise.all([api.getInvite(inviteId), api.listInviteEvents(inviteId)]);
+    reportRow = invite.report ? await api.getReport(inviteId) : null;
+  } catch (err) {
+    if (err.status === 404) return renderNotFound();
+    root.innerHTML = `<div class="notice notice--red"><p>This candidate could not be loaded. Reload the page to try again.</p></div>`;
+    return;
+  }
+  stage = inviteStage(invite);
+  document.title = `${invite.candidateEmail} · ${PRODUCT_NAME}`;
+  render();
+}
+
+function renderNotFound() {
+  root.innerHTML = `
+    <div class="card state" style="max-width: 560px">
+      <h1 style="font-size: var(--t-h2-app)">No candidate with this id</h1>
+      <p class="muted">The link may be out of date, or the invite was created somewhere else.</p>
+      <a class="btn" href="candidates.html">See all candidates</a>
+    </div>`;
+}
+
+
+/* ======================================================================
+   3. PAGE
+   Header, then the timeline (columns 1–4) beside the tabs (5–12).
+   ====================================================================== */
+
+function render() {
+  const counts = tabCounts();
+  root.innerHTML = `
+    ${renderHead()}
+    <div class="grid12">
+      <section class="card span-4" aria-labelledby="timeline-title">
+        <h2 id="timeline-title" class="section-title">Progress</h2>
+        ${renderTimeline()}
+      </section>
+      <section class="span-8" aria-label="Details">
+        <div class="tabs" role="tablist" aria-label="Candidate details">
+          ${TABS.map((t, i) => `
+            <button type="button" role="tab" id="tab-${t.key}" aria-controls="panel-${t.key}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}" data-tab="${t.key}">
+              ${esc(t.label)}${counts[t.key] != null ? ` <span class="tab-count">${esc(counts[t.key])}</span>` : ''}
+            </button>`).join('')}
+        </div>
+        <div role="tabpanel" id="panel-report" aria-labelledby="tab-report" class="stack">${renderReportTab()}</div>
+        <div role="tabpanel" id="panel-confidential" aria-labelledby="tab-confidential" class="stack" hidden>${renderConfidentialTab()}</div>
+        <div role="tabpanel" id="panel-files" aria-labelledby="tab-files" class="stack" hidden>${renderFilesTab()}</div>
+        <div role="tabpanel" id="panel-sessions" aria-labelledby="tab-sessions" class="stack" hidden>${renderSessionsTab()}</div>
+      </section>
+    </div>`;
+
+  wireHead();
+  wireTabs();
+  const fromHash = location.hash.slice(1);
+  if (TABS.some((t) => t.key === fromHash)) selectTab(fromHash, false);
+}
+
+// Numbers shown on the tabs: findings, path flags and sessions.
+function tabCounts() {
+  const r = reportRow && reportRow.report;
+  const sum = (field) => invite.sessions.reduce((n, s) => n + (s[field] || 0), 0);
+  return {
+    report: null,
+    confidential: r ? r.findings.length : sum('findings'),
+    files: r ? r.pathFlags.length : sum('pathFlags'),
+    sessions: invite.sessions.length,
+  };
+}
+
+// --- Header: who, code, stage, actions ---
+function renderHead() {
+  return `
+    <div class="cand-head">
+      <div>
+        <h1>${esc(invite.candidateEmail)}</h1>
+        <div class="cand-head__meta">
+          <span>${esc(invite.role)}</span>
+          <span class="cell-code">${esc(invite.code)}</span>
+          <span class="small">Last activity ${timeTag(invite.lastActivityAt)}</span>
+        </div>
+        ${progressHtml(stage)}
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn" id="copy-message">Copy invite message</button>
+        ${canRevoke(invite) ? '<button type="button" class="btn" id="revoke-btn">Revoke</button>' : ''}
+      </div>
+    </div>`;
+}
+
+function wireHead() {
+  document.getElementById('copy-message').addEventListener('click', (e) => copyWithFeedback(e.currentTarget, inviteMessage(invite)));
+  const revokeBtn = document.getElementById('revoke-btn');
+  if (revokeBtn) revokeBtn.addEventListener('click', () => openRevoke(invite, revokeBtn));
+}
+
+const openRevoke = setupRevokeDialog(async () => {
+  await load(); // events and stage change, so draw the page again
+  document.querySelector('h1').setAttribute('tabindex', '-1');
+  document.querySelector('h1').focus();
+});
+
+
+/* ======================================================================
+   4. TIMELINE
+   Each event in words, with its time; problems in red.
+   ====================================================================== */
+
+function renderTimeline() {
+  const items = events.map((e) => {
+    const d = describeEvent(e);
+    return `
+      <li class="${d.problem ? 'is-problem' : ''}">
+        <p class="timeline__text">${d.problem ? '<span class="visually-hidden">Problem: </span>' : ''}${esc(d.text)}</p>
+        ${d.meta ? `<p class="timeline__meta">${esc(d.meta)}</p>` : ''}
+        <p class="timeline__meta"><time datetime="${esc(e.at)}">${esc(formatTs(e.at))}</time></p>
+      </li>`;
+  }).join('');
+  return `<ol class="timeline">${items}</ol>`;
+}
+
+
+/* ======================================================================
+   5. TABS
+   Arrow keys move between tabs; the tab is kept in the URL hash.
+   ====================================================================== */
+
+function selectTab(key, focus = true) {
+  document.querySelectorAll('[role="tab"]').forEach((tab) => {
+    const on = tab.dataset.tab === key;
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = on ? 0 : -1;
+    if (on && focus) tab.focus();
+  });
+  document.querySelectorAll('[role="tabpanel"]').forEach((panel) => { panel.hidden = panel.id !== `panel-${key}`; });
+  try { history.replaceState(null, '', `${location.search}#${key}`); } catch { /* file:// in some browsers */ }
+}
+
+function wireTabs() {
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  tabs.forEach((tab, i) => {
+    tab.addEventListener('click', () => selectTab(tab.dataset.tab));
+    tab.addEventListener('keydown', (e) => {
+      let next = null;
+      if (e.key === 'ArrowRight') next = tabs[(i + 1) % tabs.length];
+      if (e.key === 'ArrowLeft') next = tabs[(i - 1 + tabs.length) % tabs.length];
+      if (e.key === 'Home') next = tabs[0];
+      if (e.key === 'End') next = tabs[tabs.length - 1];
+      if (next) { e.preventDefault(); selectTab(next.dataset.tab); }
+    });
+  });
+}
+
+// "Session 2 · turn 5" links open the Sessions tab at that session (registered once, at init).
+function onSessionLinkClick(e) {
+  const link = e.target.closest('a[href^="#session-"]');
+  if (!link) return;
+  e.preventDefault();
+  selectTab('sessions', false);
+  const row = document.getElementById(link.getAttribute('href').slice(1));
+  if (!row) return;
+  row.classList.remove('is-target');
+  void row.offsetWidth; // restart the highlight
+  row.classList.add('is-target');
+  row.scrollIntoView({ block: 'center' });
+  row.focus();
+}
+
+// "Session 2 · turn 5", linking to the session row.
+function sessionLink(index, turn) {
+  return `<a href="#session-${esc(index)}">Session ${esc(index)} · turn ${esc(turn)}</a>`;
+}
+
+
+/* ======================================================================
+   6. REPORT TAB
+   ====================================================================== */
+
+// Why there is no report yet, by stage.
+const NO_REPORT = {
+  invited:   "The candidate hasn't opened the plugin yet.",
+  opened:    "The candidate opened the plugin and hasn't accepted the terms yet.",
+  accepted:  "The candidate accepted the terms and hasn't shared a session yet.",
+  shared:    'The candidate is sharing sessions. The report starts once they submit.',
+  submitted: "The candidate submitted their sessions. The report hasn't started yet.",
+  expired:   'The invite expired before the candidate submitted. No report will be written.',
+  revoked:   'The invite was revoked. No report will be written.',
+};
+
+function renderReportTab() {
+  if (!reportRow) {
+    return `<div class="card state"><h3 class="block-title">No report yet</h3><p class="muted">${esc(NO_REPORT[stage.key] || 'There is no report for this candidate.')}</p></div>`;
+  }
+  if (reportRow.status === 'queued') {
+    return `<div class="card state"><h3 class="block-title">Report queued</h3><p class="muted">The candidate submitted their sessions. The review starts shortly.</p></div>`;
+  }
+  if (reportRow.status === 'running') {
+    return `<div class="card state"><div class="spinner" aria-hidden="true"></div><h3 class="block-title">Report in progress</h3><p class="muted">The shared sessions are being reviewed.</p></div>`;
+  }
+  if (reportRow.status === 'failed') {
+    return `<div class="notice notice--red"><h3 class="block-title">The report could not be written</h3><p>${esc(reportRow.error || '')}</p><p>The shared sessions are kept, so the review can run again.</p></div>`;
+  }
+  const r = reportRow.report;
+  return [renderVerdicts(r), renderSummary(r), renderScores(r), renderEvidence(r), renderFollowUps(r)].join('');
+}
+
+// Verdicts: set by rule from the findings and path flags.
+const SECRET_UI = {
+  green: { label: 'Green', meaning: 'No secrets were found in the shared sessions.' },
+  amber: { label: 'Amber', meaning: 'Secrets appeared only in what the agent read or wrote back.' },
+  red:   { label: 'Red',   meaning: 'A secret was typed in a prompt or sent in a command.' },
+};
+const ISOLATION_UI = {
+  respected: { label: 'Respected', meaning: 'Every file used was inside the project folder.' },
+  violated:  { label: 'Violated',  meaning: 'Files outside the project folder were used.' },
+};
+
+function renderVerdicts(r) {
+  const sh = SECRET_UI[r.secretHygiene];
+  const iso = ISOLATION_UI[r.isolation];
+  return `
+    <div class="verdicts">
+      <div class="card verdict">
+        <h3 class="block-title">Secret handling</h3>
+        ${badge(SECRET_HYGIENE_TONE[r.secretHygiene], sh.label)}
+        <p><strong>${esc(sh.meaning)}</strong></p>
+        <p>${esc(r.evaluation.secretHygieneNote)}</p>
+      </div>
+      <div class="card verdict">
+        <h3 class="block-title">Project isolation</h3>
+        ${badge(ISOLATION_TONE[r.isolation], iso.label)}
+        <p><strong>${esc(iso.meaning)}</strong></p>
+        <p>${esc(r.evaluation.isolationNote)}</p>
+      </div>
+    </div>`;
+}
+
+function renderSummary(r) {
+  return `<div class="card"><h3 class="block-title">Summary</h3><p class="measure">${esc(r.evaluation.summary)}</p></div>`;
+}
+
+const SCORE_DIMENSIONS = [
+  { key: 'promptQuality',      name: 'Prompt quality',       desc: 'Gives context, limits and what done looks like' },
+  { key: 'rootCauseReasoning', name: 'Root-cause reasoning', desc: 'Finds the cause before asking for a fix' },
+  { key: 'independence',       name: 'Independence',         desc: 'Directs the agent and checks its work' },
+  { key: 'navigation',         name: 'Navigation',           desc: 'Reads and searches before editing, runs tests' },
+];
+
+function renderScores(r) {
+  const rows = SCORE_DIMENSIONS.map(({ key, name, desc }) => {
+    const value = r.evaluation.scores[key];
+    return `
+      <div class="score">
+        <div class="score__name">${esc(name)}<span class="score__desc">${esc(desc)}</span></div>
+        <div class="bar" aria-hidden="true"><div class="bar__fill" style="width:${(value / 5) * 100}%"></div></div>
+        <div class="score__value">${esc(value)}/5</div>
+      </div>`;
+  }).join('');
+  return `<div class="card"><h3 class="block-title">Scores</h3>${rows}</div>`;
+}
+
+const DIMENSION_LABELS = {
+  promptQuality: 'Prompt quality', rootCauseReasoning: 'Root-cause reasoning', independence: 'Independence',
+  navigation: 'Navigation', secretHygiene: 'Secret handling', isolation: 'Project isolation',
+};
+
+function renderEvidence(r) {
+  const items = r.evaluation.evidence.map((e) => `
+    <li>
+      <div><span class="evidence__dim">${esc(DIMENSION_LABELS[e.dimension] || capitalize(e.dimension))}</span><span class="small">${sessionLink(e.transcript, e.turn)}</span></div>
+      <p>${esc(capitalize(e.why))}.</p>
+    </li>`).join('');
+  return `<div class="card"><h3 class="block-title">Evidence</h3><ul class="evidence">${items}</ul></div>`;
+}
+
+function renderFollowUps(r) {
+  const items = r.evaluation.followUpQuestions.map((q) => `<li>${esc(q)}</li>`).join('');
+  return `<div class="card"><h3 class="block-title">Questions to ask next</h3><ol class="followups">${items}</ol></div>`;
+}
+
+
+/* ======================================================================
+   7. CONFIDENTIAL DATA TAB
+   One plain summary line, then one row per secret found.
+   ====================================================================== */
+
+// "3 secrets found: 2 typed by the candidate and 1 sent by the agent in a command."
+function confidentialSummary(findings) {
+  if (findings.length === 0) return 'No secrets found.';
+  const counts = {};
+  findings.forEach((f) => { const k = locationInfo(f.location).short; counts[k] = (counts[k] || 0) + 1; });
+  return `${plural(findings.length, 'secret')} found: ${joinWords(Object.entries(counts).map(([k, n]) => `${n} ${k}`))}.`;
+}
+
+// Before the report: only counts per session are known.
+function beforeReport(field, none, some) {
+  const total = invite.sessions.reduce((n, s) => n + (s[field] || 0), 0);
+  if (invite.sessions.length === 0) return `<div class="card state"><p class="muted">Nothing has been shared yet.</p></div>`;
+  return `<div class="card state"><p>${esc(total === 0 ? none : some(total))}</p><p class="muted">Details appear here when the report is ready.</p></div>`;
+}
+
+function renderConfidentialTab() {
+  const r = reportRow && reportRow.report;
+  if (!r) {
+    return beforeReport('findings', 'No secrets found in the sessions shared so far.',
+      (n) => `${plural(n, 'secret')} removed from the sessions shared so far.`);
+  }
+  const rows = r.findings.map((f) => {
+    const loc = locationInfo(f.location);
+    return `
+      <tr>
+        <td data-label="What"><strong>${esc(ruleName(f.ruleId))}</strong></td>
+        <td data-label="Where">${esc(loc.where)}</td>
+        <td data-label="When">${sessionLink(f.transcript, f.turn)}</td>
+        <td data-label="Preview"><code class="nowrap">${esc(f.preview)}</code></td>
+        <td data-label="Severity">${loc.serious ? badge('red', 'Serious') : badge('amber', 'Warning')}</td>
+      </tr>`;
+  }).join('');
+  return `
+    <div class="card">
+      <h3 class="block-title">Confidential data</h3>
+      <p>${esc(confidentialSummary(r.findings))}</p>
+      ${r.findings.length ? `
+        <div class="table-wrap" style="margin-top: var(--s-4)">
+          <table class="table--stack">
+            <thead><tr><th scope="col">What</th><th scope="col">Where</th><th scope="col">When</th><th scope="col">Preview</th><th scope="col">Severity</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+        <p class="small muted" style="margin-top: var(--s-3)">Only the masked preview is stored. The real value is removed before anything is saved.</p>` : ''}
+    </div>`;
+}
+
+
+/* ======================================================================
+   8. FILES OUTSIDE THE PROJECT TAB
+   ====================================================================== */
+
+function renderFilesTab() {
+  const r = reportRow && reportRow.report;
+  if (!r) {
+    return beforeReport('pathFlags', 'Every file used so far was inside the project folder.',
+      (n) => `${plural(n, 'use')} of files outside the project in the sessions shared so far.`);
+  }
+  const flags = r.pathFlags;
+  const rows = flags.map((p) => `
+    <tr>
+      <td data-label="What">${esc(toolWords(p.tool))}</td>
+      <td data-label="Path"><code>${esc(displayPath(p.path))}</code></td>
+      <td data-label="When">${sessionLink(p.transcript, p.turn)}</td>
+    </tr>`).join('');
+  return `
+    <div class="card">
+      <h3 class="block-title">Files outside the project</h3>
+      <p>${esc(flags.length === 0 ? 'Every file used was inside the project folder.' : `${plural(flags.length, 'use')} of files or folders outside the project.`)}</p>
+      ${flags.length ? `
+        <div class="table-wrap" style="margin-top: var(--s-4)">
+          <table class="table--stack">
+            <thead><tr><th scope="col">What</th><th scope="col">Path</th><th scope="col">When</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>` : ''}
+    </div>`;
+}
+
+
+/* ======================================================================
+   9. SESSIONS TAB
+   Numbered like the report (oldest first) when a report exists.
+   ====================================================================== */
+
+function renderSessionsTab() {
+  if (invite.sessions.length === 0) return `<div class="card state"><p class="muted">Nothing has been shared yet.</p></div>`;
+
+  // Session number: the report's index when there is one, else the order received.
+  const r = reportRow && reportRow.report;
+  const indexOf = (s, i) => {
+    const t = r && r.transcripts.find((x) => x.sessionId === s.sessionId);
+    return t ? t.index : i + 1;
+  };
+  const sessions = invite.sessions.map((s, i) => ({ ...s, n: indexOf(s, i) })).sort((a, b) => a.n - b.n);
+
+  const rows = sessions.map((s) => `
+    <tr id="session-${esc(s.n)}" tabindex="-1">
+      <td><div class="cell-main"><strong>Session ${esc(s.n)}</strong><code class="small">${esc(displayPath(s.projectCwd))}</code></div></td>
+      <td data-label="Prompts">${esc(s.prompts)}</td>
+      <td data-label="Subagents">${esc(s.subagents)}</td>
+      <td data-label="Secrets">${esc(s.findings)}</td>
+      <td data-label="Outside files">${esc(s.pathFlags)}</td>
+      <td data-label="Received">${esc(formatTs(s.receivedAt))}${s.uploadCount > 1 ? `<span class="small muted" style="display:block">Replaced ${s.uploadCount === 2 ? 'once' : `${s.uploadCount - 1} times`}</span>` : ''}</td>
+    </tr>`).join('');
+
+  return `
+    <div class="table-wrap">
+      <table class="table--stack">
+        <caption class="visually-hidden">Sessions shared</caption>
+        <thead><tr><th scope="col">Session</th><th scope="col">Prompts</th><th scope="col">Subagents</th><th scope="col">Secrets</th><th scope="col">Outside files</th><th scope="col">Received</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+
+
+/* ======================================================================
+   10. INIT
+   ====================================================================== */
+
+root.addEventListener('click', onSessionLinkClick);
+load();
+setInterval(() => refreshTimes(root), 30000); // keep "5 min ago" current
+</script>
+</body>
+</html>

@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en" data-type="software">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Interview Eval: activity across all candidates</title>
+<meta name="description" content="Everything candidates do, newest first: plugin opened, terms accepted, sessions shared, reports ready.">
+<meta name="page-type" content="software">
+<meta name="site-kind" content="software">
+<meta name="theme-color" content="#f7f9fa">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230d7480'/%3E%3Cpath d='M7 7v6a5 5 0 0 0 10 0V7' fill='none' stroke='white' stroke-width='2.4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+
+<body>
+
+<!-- ====================================================================
+     HEADER (team pages: Candidates · Activity; aria-current marks this page)
+     ==================================================================== -->
+<header class="site-header nav">
+  <div class="wrap">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <div id="sr-status" class="visually-hidden" aria-live="polite"></div>
+    <a class="brand" href="candidates.html"><span class="brand__mark" aria-hidden="true"></span><span data-product-name>Interview Eval</span></a>
+    <button type="button" class="btn nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+    <nav class="site-nav" id="site-nav" aria-label="Main">
+      <ul>
+        <li><a href="candidates.html">Candidates</a></li>
+        <li><a href="activity.html" aria-current="page">Activity</a></li>
+      </ul>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="app-main">
+  <div class="wrap">
+    <div class="page-head page-head--row">
+      <div class="stack-sm">
+        <h1>Activity</h1>
+        <p class="lead">What every candidate did, newest first.</p>
+      </div>
+      <p class="feed-status" id="feed-status">Updates every 15 seconds</p>
+    </div>
+
+    <div class="card">
+      <ul class="feed" id="feed" aria-label="Activity, newest first">
+        <li class="muted">Loading activity…</li>
+      </ul>
+    </div>
+    <div class="btn-row" style="margin-top: var(--s-5)">
+      <button type="button" class="btn" id="older-btn" hidden>Load older</button>
+      <p class="small muted" id="feed-end" hidden style="align-self: center">That is everything so far.</p>
+    </div>
+  </div>
+</main>
+
+<script src="assets/common.js"></script>
+<script src="assets/api.js"></script>
+<script>
+'use strict';
+
+/* ======================================================================
+   1. STATE + ELEMENTS
+   ====================================================================== */
+
+const PAGE_SIZE = 20;
+const REFRESH_MS = 15000;
+
+let shown = [];          // events on screen, newest first
+const seen = new Set();  // keys of events already shown
+
+const feed     = document.getElementById('feed');
+const olderBtn = document.getElementById('older-btn');
+const feedEnd  = document.getElementById('feed-end');
+const feedStatus = document.getElementById('feed-status');
+
+// Each event has an id: a string of digits that increases over time.
+const keyOf = (e) => e.id;
+
+
+/* ======================================================================
+   2. ONE ITEM
+   "<email> · <what happened> · <time>", linking to the candidate.
+   ====================================================================== */
+
+function itemHtml(e, isNew) {
+  const d = describeEvent(e);
+  return `
+    <li class="${d.problem ? 'is-problem' : ''} ${isNew ? 'is-new' : ''}">
+      <a href="candidate.html?id=${encodeURIComponent(e.invite.id)}">
+        <span><span class="feed__who">${esc(e.invite.candidateEmail)}</span> · <span class="feed__what">${d.problem ? '<span class="visually-hidden">Problem: </span>' : ''}${esc(d.text)}</span></span>
+        ${timeTag(e.at)}
+      </a>
+    </li>`;
+}
+
+
+/* ======================================================================
+   3. FIRST PAGE AND OLDER PAGES
+   ====================================================================== */
+
+async function loadFirst() {
+  try {
+    const events = await api.listEvents({ limit: PAGE_SIZE });
+    events.forEach((e) => seen.add(keyOf(e)));
+    shown = events;
+    feed.innerHTML = events.length ? events.map((e) => itemHtml(e, false)).join('') : '<li class="muted">Nothing has happened yet.</li>';
+    setOlder(events.length === PAGE_SIZE);
+  } catch (err) {
+    feed.innerHTML = `<li><div class="notice notice--red"><p>The activity could not be loaded. Reload the page to try again.</p></div></li>`;
+  }
+}
+
+// "Load older": the page before the oldest item shown.
+async function loadOlder() {
+  const oldest = shown[shown.length - 1];
+  if (!oldest) return;
+  olderBtn.disabled = true;
+  olderBtn.textContent = 'Loading…';
+  try {
+    const events = (await api.listEvents({ limit: PAGE_SIZE, beforeId: oldest.id })).filter((e) => !seen.has(keyOf(e)));
+    events.forEach((e) => seen.add(keyOf(e)));
+    shown = shown.concat(events);
+    feed.insertAdjacentHTML('beforeend', events.map((e) => itemHtml(e, false)).join(''));
+    announce(`${plural(events.length, 'older event')} loaded.`);
+    setOlder(events.length === PAGE_SIZE);
+  } catch (err) {
+    announce('Older activity could not be loaded.');
+  } finally {
+    olderBtn.disabled = false;
+    olderBtn.textContent = 'Load older';
+  }
+}
+
+function setOlder(more) {
+  olderBtn.hidden = !more;
+  feedEnd.hidden = more;
+}
+
+
+/* ======================================================================
+   4. AUTO-REFRESH
+   Every 15 seconds: add anything new at the top and update the times.
+   Paused while the tab is hidden.
+   ====================================================================== */
+
+async function refresh() {
+  if (document.hidden) return;
+  try {
+    const latest = await api.listEvents({ limit: 50 });
+    // Only events newer than the newest one shown (older pages come from "Load older").
+    const newestId = shown.length ? Number(shown[0].id) : 0;
+    const fresh = latest.filter((e) => Number(e.id) > newestId && !seen.has(keyOf(e)));
+    fresh.forEach((e) => seen.add(keyOf(e)));
+    if (fresh.length) {
+      shown = fresh.concat(shown);
+      feed.insertAdjacentHTML('afterbegin', fresh.map((e) => itemHtml(e, true)).join(''));
+      announce(`${plural(fresh.length, 'new event')}.`);
+    }
+    refreshTimes(feed);
+    feedStatus.textContent = 'Updated just now';
+  } catch (err) {
+    feedStatus.textContent = 'Could not update. Trying again shortly.';
+  }
+}
+
+
+/* ======================================================================
+   5. INIT
+   ====================================================================== */
+
+olderBtn.addEventListener('click', loadOlder);
+loadFirst();
+setInterval(refresh, REFRESH_MS);
+</script>
+</body>
+</html>
