@@ -4,6 +4,7 @@ import { cn } from 'cn';
 import { COMPUTED_CHECKS } from '@/lib/rubric';
 import { canRetryReport, STAGE_STEPS, type Stage, type Tone } from '@/lib/stage';
 import type { InviteRow, Isolation, SecretHygiene } from '@/lib/types';
+import { scoreColor } from '@/lib/score-color';
 
 export const TONE_DOT: Record<Tone, string> = {
   neutral: 'bg-muted-foreground/60',
@@ -108,6 +109,7 @@ export function Score({ value, className }: { value?: number | null; className?:
   if (value == null) return <span className={cn('text-sm text-muted-foreground', className)}>-</span>;
   return (
     <span className={cn('inline-flex items-baseline gap-0.5 tabular-nums', className)} aria-label={`Overall score ${value.toFixed(1)} out of 5`}>
+      <span aria-hidden className="mr-1 inline-block size-2 self-center rounded-full" style={{ backgroundColor: scoreColor(value) }} />
       <span className="font-semibold text-foreground">{value.toFixed(1)}</span>
       <span className="text-xs text-muted-foreground">/5</span>
     </span>

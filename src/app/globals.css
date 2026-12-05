@@ -54,6 +54,9 @@
 }
 
 :root {
+  /* Score colour scale (src/lib/score-color.ts): lightness and chroma; the hue follows the score. */
+  --score-l: 0.68;
+  --score-c: 0.17;
   --success: oklch(0.6 0.15 150);
   --warning: oklch(0.72 0.16 70);
   --danger: oklch(0.58 0.22 27);
@@ -93,6 +96,8 @@
 }
 
 .dark {
+  --score-l: 0.75;
+  --score-c: 0.16;
   --success: oklch(0.72 0.17 150);
   --warning: oklch(0.8 0.15 75);
   --danger: oklch(0.68 0.2 25);

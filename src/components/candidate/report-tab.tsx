@@ -12,6 +12,7 @@ import { EmptyState } from '@/components/dashboard/page-header';
 import { StatusBadge } from '@/components/dashboard/status';
 import { api } from '@/lib/api';
 import { CATEGORIES, COMPUTED_CHECKS, DIMENSIONS, dimension, overallScore, type CategoryId, type Dimension } from '@/lib/rubric';
+import { scoreColor } from '@/lib/score-color';
 import { canRetryReport, plural, type Stage, type Tone } from '@/lib/stage';
 import type { Isolation, Report, ReportRow, SecretHygiene } from '@/lib/types';
 import { errorWords, formatDateTime, timeAgo } from '@/lib/wording';
@@ -127,7 +128,9 @@ function ReportView({ report }: { report: Report }) {
             <p className="text-xs font-medium text-muted-foreground">Overall score</p>
             {overall != null ? (
               <p className="mt-1 flex items-baseline gap-1 tabular-nums" aria-label={`${overall.toFixed(1)} out of 5`}>
-                <CountUp value={overall} decimals={1} className="text-5xl font-semibold tracking-tight" />
+                <span style={{ color: scoreColor(overall) }}>
+                  <CountUp value={overall} decimals={1} className="text-5xl font-semibold tracking-tight" />
+                </span>
                 <span className="text-lg text-muted-foreground">/5</span>
               </p>
             ) : (
@@ -268,7 +271,8 @@ function DimensionRow({ d, score }: { d: Dimension; score?: number }) {
       </div>
       <div className="h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden>
         <motion.div
-          className="h-full rounded-full bg-foreground/80"
+          className="h-full rounded-full transition-colors duration-700"
+          style={{ backgroundColor: scoreColor(score ?? 0) }}
           initial={reduce ? false : { width: 0 }}
           animate={{ width: `${((score ?? 0) / 5) * 100}%` }}
           transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1], delay: 0.1 }}
