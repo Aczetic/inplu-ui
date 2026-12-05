@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 
 const CYCLE_MS = 4500;
 const isolation = COMPUTED_CHECKS.find((c) => c.id === 'isolation')!;
+const secrets = COMPUTED_CHECKS.find((c) => c.id === 'secretHygiene')!;
 const HYGIENE_TONE = { green: 'success', amber: 'warning', red: 'danger' } as const;
 
 export function HeroReportCard() {
@@ -112,7 +113,7 @@ function Badges({ profile }: { profile: HeroProfile }) {
         exit={{ opacity: 0, scale: 0.95 }}
         transition={{ duration: 0.2 }}
       >
-        <StatusBadge tone={HYGIENE_TONE[profile.secretHygiene]}>Secret hygiene: {profile.secretHygiene}</StatusBadge>
+        <StatusBadge tone={HYGIENE_TONE[profile.secretHygiene]}>{secrets.values[profile.secretHygiene]}</StatusBadge>
       </motion.span>
       <motion.span
         key={`isolation-${profile.isolation}`}

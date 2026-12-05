@@ -135,13 +135,13 @@ export const DIMENSIONS: Dimension[] = [
 export const COMPUTED_CHECKS = [
   {
     id: 'secretHygiene',
-    name: 'Secret hygiene',
+    name: 'Handling secrets',
     measures: 'Whether secrets were typed into prompts or sent in commands.',
     values: { green: 'No secrets found', amber: 'Secrets only in files the agent read', red: 'Secrets typed or sent by the candidate' },
   },
   {
     id: 'isolation',
-    name: 'Isolation',
+    name: 'Staying in the project',
     measures: 'Whether the work stayed inside the project folder.',
     values: { respected: 'Stayed in the project', violated: 'Touched files outside the project' },
   },

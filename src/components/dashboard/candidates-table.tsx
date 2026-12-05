@@ -165,7 +165,7 @@ export function CandidatesTable() {
               <TableHead>Stage</TableHead>
               <TableHead className="text-right">Score</TableHead>
               <TableHead>Secrets</TableHead>
-              <TableHead>Isolation</TableHead>
+              <TableHead>Project</TableHead>
               <TableHead className="pr-4 text-right">Last activity</TableHead>
             </TableRow>
           </TableHeader>

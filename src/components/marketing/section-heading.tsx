@@ -12,8 +12,8 @@ type SectionHeadingProps = {
 export function SectionHeading({ eyebrow, title, lead, className, id }: SectionHeadingProps) {
   return (
     <div className={cn('max-w-2xl', className)}>
-      <p className="font-mono text-xs tracking-wide text-muted-foreground uppercase">{eyebrow}</p>
-      <h2 id={id} className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">
+      <p className="text-base font-medium text-muted-foreground">{eyebrow}</p>
+      <h2 id={id} className="mt-2 text-2xl font-semibold tracking-tight text-balance sm:text-[1.75rem] sm:leading-tight">
         {title}
       </h2>
       {lead && <p className="mt-4 text-base text-pretty text-muted-foreground sm:text-lg">{lead}</p>}

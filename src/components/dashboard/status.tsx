@@ -90,7 +90,7 @@ export function HygieneBadge({ value }: { value?: SecretHygiene }) {
   if (!value) return <span className="text-xs text-muted-foreground">-</span>;
   const h = HYGIENE[value];
   return (
-    <StatusBadge tone={h.tone} title={`Secret hygiene: ${COMPUTED_CHECKS[0].values[value]}`}>
+    <StatusBadge tone={h.tone} title={`${COMPUTED_CHECKS[0].name}: ${COMPUTED_CHECKS[0].values[value]}`}>
       {h.label}
     </StatusBadge>
   );
@@ -99,7 +99,7 @@ export function HygieneBadge({ value }: { value?: SecretHygiene }) {
 export function IsolationBadge({ value }: { value?: Isolation }) {
   if (!value) return <span className="text-xs text-muted-foreground">-</span>;
   return (
-    <StatusBadge tone={value === 'respected' ? 'green' : 'red'} title={`Isolation: ${COMPUTED_CHECKS[1].values[value]}`}>
+    <StatusBadge tone={value === 'respected' ? 'green' : 'red'} title={`${COMPUTED_CHECKS[1].name}: ${COMPUTED_CHECKS[1].values[value]}`}>
       {value === 'respected' ? 'In project' : 'Outside project'}
     </StatusBadge>
   );

@@ -179,7 +179,7 @@ function ReportView({ report }: { report: Report }) {
             return (
               <div key={cat}>
                 <div className="mb-2 flex items-baseline gap-2">
-                  <h4 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{CATEGORIES[cat].name}</h4>
+                  <h4 className="text-sm font-medium text-muted-foreground">{CATEGORIES[cat].name}</h4>
                   <span className="truncate text-xs text-muted-foreground/70">{CATEGORIES[cat].description}</span>
                 </div>
                 <StaggerList className="divide-y rounded-xl border bg-card">

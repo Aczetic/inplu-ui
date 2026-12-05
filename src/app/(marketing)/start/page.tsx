@@ -45,7 +45,7 @@ export default function StartPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 pt-14 pb-24 sm:px-6 sm:pt-20">
       <Reveal>
-        <p className="font-mono text-xs tracking-wide text-muted-foreground uppercase">For candidates</p>
+        <p className="text-base font-medium text-muted-foreground">For candidates</p>
         <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">Share how you work with Claude Code.</h1>
         <p className="mt-5 text-lg text-pretty text-muted-foreground">
           A hiring team invited you to share a few of your past Claude Code sessions. They’ll see an analysis of how you work, not your

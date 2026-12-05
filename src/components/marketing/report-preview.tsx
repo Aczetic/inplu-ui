@@ -21,7 +21,7 @@ export function ReportPreview() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <StatusBadge tone="warning">Secret hygiene: amber</StatusBadge>
+          <StatusBadge tone="warning">Secrets only in files the agent read</StatusBadge>
           <StatusBadge tone="success">{isolation?.values.respected}</StatusBadge>
         </div>
       </div>
@@ -29,7 +29,7 @@ export function ReportPreview() {
       <div className="grid gap-x-8 gap-y-6 p-5 sm:grid-cols-2 sm:p-6">
         {categories.map(([id, category]) => (
           <div key={id}>
-            <p className="font-mono text-[11px] tracking-wide text-muted-foreground uppercase">{category.name}</p>
+            <p className="text-xs font-medium text-muted-foreground">{category.name}</p>
             <div className="mt-3 space-y-3">
               {DIMENSIONS.filter((d) => d.category === id).map((d, i) => (
                 <ScoreBar key={d.id} label={d.name} score={DEMO_SCORES[d.id]} delay={0.1 + i * 0.06} />

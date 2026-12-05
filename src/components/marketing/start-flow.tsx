@@ -198,7 +198,7 @@ function Step({ n, icon: Icon, title, children }: StepProps) {
           </span>
           <div className="min-w-0 flex-1">
             <h3 className="font-medium">
-              <span className="mr-2 font-mono text-xs text-muted-foreground">0{n}</span>
+              <span className="mr-2 text-sm font-normal text-muted-foreground">Step {n}</span>
               {title}
             </h3>
             <div className="mt-1.5 text-[15px] leading-relaxed text-muted-foreground">{children}</div>

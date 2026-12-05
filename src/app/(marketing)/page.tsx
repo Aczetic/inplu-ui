@@ -110,11 +110,7 @@ function Hero() {
       />
       <div className="mx-auto grid max-w-6xl items-center gap-14 px-4 pt-16 pb-20 sm:px-6 sm:pt-24 lg:grid-cols-[1.1fr_1fr] lg:gap-16 lg:pb-28">
         <Reveal>
-          <p className="inline-flex items-center gap-2 rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground">
-            <span aria-hidden className="size-1.5 rounded-full bg-foreground" />
-            For pre-screening and hiring
-          </p>
-          <h1 id="hero-title" className="mt-6 text-[2.6rem] leading-[1.02] font-semibold tracking-[-0.035em] text-balance sm:text-6xl lg:text-[4.25rem]">
+          <h1 id="hero-title" className="text-[2.6rem] leading-[1.02] font-semibold tracking-[-0.035em] text-balance sm:text-6xl lg:text-[4.25rem]">
             See how candidates really work with coding agents.
           </h1>
           <p className="mt-6 max-w-xl text-lg text-pretty text-muted-foreground">
@@ -147,7 +143,7 @@ function HowItWorks() {
     <section id="how-it-works" aria-labelledby="how-title" className="scroll-mt-16 border-t">
       <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
         <Reveal>
-          <SectionHeading id="how-title" eyebrow="How it works" title="Three steps. No test to write or mark." />
+          <SectionHeading id="how-title" eyebrow="How it works" title="Three steps. No tests to write or grade." />
         </Reveal>
         <ol className="mt-12 grid gap-4 md:grid-cols-3">
           {STEPS.map((step, i) => (
@@ -158,7 +154,7 @@ function HowItWorks() {
                     <span className="grid size-10 place-items-center rounded-xl border bg-background">
                       <step.icon aria-hidden className="size-[18px]" />
                     </span>
-                    <span className="font-mono text-xs text-muted-foreground">0{i + 1}</span>
+                    <span className="text-sm text-muted-foreground">Step {i + 1}</span>
                   </div>
                   <h3 className="mt-6 text-lg font-semibold tracking-tight">{step.title}</h3>
                   <p className="mt-2 text-[15px] leading-relaxed text-pretty text-muted-foreground">{step.body}</p>
@@ -250,7 +246,7 @@ function WhatWeMeasure() {
 
         <Reveal className="mt-14">
           <h3 className="text-lg font-semibold tracking-tight">Two checks, measured directly</h3>
-          <p className="mt-1 text-[15px] text-muted-foreground">These aren’t scored. They come straight from what the cleaning step found.</p>
+          <p className="mt-1 text-[15px] text-muted-foreground">These aren’t scores. We check them directly in the sessions the candidate shares.</p>
         </Reveal>
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           {COMPUTED_CHECKS.map((check, i) => (
@@ -262,7 +258,6 @@ function WhatWeMeasure() {
                   {Object.entries(check.values).map(([key, label]) => (
                     <li key={key} className="flex items-center gap-2.5 text-sm">
                       <span aria-hidden className={`size-2 shrink-0 rounded-full ${CHECK_TONES[key] ?? 'bg-muted-foreground'}`} />
-                      {check.id === 'secretHygiene' && <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground capitalize">{key}</span>}
                       <span>{label}</span>
                     </li>
                   ))}
