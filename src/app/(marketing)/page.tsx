@@ -1,4 +1,4 @@
-import { ArrowRight, EyeOff, FileChartColumn, ListChecks, Mail } from 'lucide-react';
+import { ArrowRight, EyeOff, FileChartColumn, ListChecks, Mail, MessagesSquare, MessageSquareText } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CheckList } from '@/components/marketing/check-list';
@@ -81,6 +81,11 @@ const FAQ: FaqItem[] = [
       'Raw transcripts are never stored. Cleaned sessions are kept for a set retention period after the candidate submits, then deleted.',
   },
   {
+    question: 'Can you run the interview too?',
+    answer:
+      'Not yet. Today every report includes questions for the next round. A short first interview that we run with the candidate, based on their sessions, is coming soon.',
+  },
+  {
     question: 'Is this for pre-screening or for hiring decisions?',
     answer:
       'Both. Use it to choose who to bring to interview, or as one input to a final decision alongside your interviews. The follow-up questions help you dig into the weak spots in person.',
@@ -93,6 +98,7 @@ export default function LandingPage() {
       <Hero />
       <HowItWorks />
       <WhatYouGet />
+      <NextSteps />
       <WhatWeMeasure />
       <Privacy />
       <Faq />
@@ -198,6 +204,81 @@ function WhatYouGet() {
         <Reveal delay={0.1}>
           <ReportPreview />
         </Reveal>
+      </div>
+    </section>
+  );
+}
+
+// Example questions from a report, to show what "questions for the next round" look like. Made up.
+const NEXT_ROUND_QUESTIONS = [
+  'You found the cause of the timeout bug in session 2. Walk me through how you narrowed it down.',
+  'Tests were often run only at the end of a change. How would you check a fix for an intermittent failure before you merge it?',
+  'You let the agent rewrite the retry logic without reading it. What would you look for in that change now?',
+];
+
+// How the planned first interview works (not built yet: the card says "Coming soon").
+const INTERVIEW_STEPS = [
+  'The candidate gets a link to a short interview once their report is ready.',
+  'The questions come from their own sessions, so each interview is different.',
+  'A summary of their answers is added to the report you already have.',
+];
+
+// What happens after the report. The AI interview isn't built yet, so it says so.
+function NextSteps() {
+  return (
+    <section id="next-steps" aria-labelledby="next-steps-title" className="scroll-mt-16 border-t">
+      <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
+        <Reveal>
+          <SectionHeading
+            id="next-steps-title"
+            eyebrow="After the report"
+            title="Know what to ask next."
+            lead="The report points at what to dig into, so the next round is about the candidate’s real work."
+          />
+        </Reveal>
+        <div className="mt-12 grid gap-4 md:grid-cols-2">
+          <Reveal className="h-full">
+            <article className="h-full rounded-2xl border bg-card p-6">
+              <span className="grid size-10 place-items-center rounded-xl border bg-background">
+                <MessageSquareText aria-hidden className="size-[18px]" />
+              </span>
+              <h3 className="mt-5 text-lg font-semibold tracking-tight">Questions for the next round</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-pretty text-muted-foreground">
+                Every report ends with questions tied to moments in the candidate’s sessions: where they were strong, and where to push.
+              </p>
+              <ul className="mt-5 space-y-2.5">
+                {NEXT_ROUND_QUESTIONS.map((q) => (
+                  <li key={q} className="rounded-xl border bg-background px-4 py-3 text-sm text-pretty">
+                    {q}
+                  </li>
+                ))}
+              </ul>
+            </article>
+          </Reveal>
+          <Reveal delay={0.08} className="h-full">
+            <article className="h-full rounded-2xl border border-dashed p-6">
+              <div className="flex items-center justify-between gap-3">
+                <span className="grid size-10 place-items-center rounded-xl border bg-background">
+                  <MessagesSquare aria-hidden className="size-[18px]" />
+                </span>
+                <span className="rounded-full border px-2.5 py-1 text-xs text-muted-foreground">Coming soon</span>
+              </div>
+              <h3 className="mt-5 text-lg font-semibold tracking-tight">A first interview, run by us</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-pretty text-muted-foreground">
+                We hold a short interview with the candidate about their own sessions, using those same questions, and add their answers to the
+                report. You meet the candidates worth your team’s time already knowing where they stand.
+              </p>
+              <ol className="mt-5 space-y-2.5">
+                {INTERVIEW_STEPS.map((step, i) => (
+                  <li key={step} className="flex gap-3 rounded-xl border px-4 py-3 text-sm text-pretty">
+                    <span className="shrink-0 text-muted-foreground">Step {i + 1}</span>
+                    <span>{step}</span>
+                  </li>
+                ))}
+              </ol>
+            </article>
+          </Reveal>
+        </div>
       </div>
     </section>
   );
