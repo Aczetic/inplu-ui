@@ -11,12 +11,16 @@ import { AnimatePresence, motion, useInView, useReducedMotion } from 'motion/rea
 import { Check, MousePointer2 } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ScoreBar } from '@/components/marketing/score-bar';
+import { scrollToCenter } from '@/components/marketing/smooth-scroll';
 import { StatusBadge } from '@/components/marketing/status-badge';
 import { dimension, overallScore, type DimensionId } from '@/lib/rubric';
 import { scoreColor } from '@/lib/score-color';
 import { cn } from '@/lib/utils';
 
 const STEP_MS = 6000;
+// A scene plays for at least this long before the next one replaces it. Scrolling quickly past several
+// steps jumps straight to the one you stop on instead of rushing through the ones in between.
+const MIN_SCENE_MS = 1100;
 const DESKTOP = '(min-width: 1024px)';
 
 // True on desktop widths (the scroll-driven layout). The server render assumes phones.
@@ -59,7 +63,12 @@ export function HowItWorksSteps() {
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { amount: 0.35 });
   const reduce = useReducedMotion();
+  // `target` is the step asked for (by scrolling, the timer or a click); `active` is the one shown. Active
+  // catches up with target once the current scene has had MIN_SCENE_MS.
+  const [target, setTarget] = useState(0);
   const [active, setActive] = useState(0);
+  const [direction, setDirection] = useState<'down' | 'up'>('down');
+  const shownAt = useRef(0);
   const [hovered, setHovered] = useState(false);
   const desktop = useDesktop();
   const steps = useRef<(HTMLLIElement | null)[]>([]);
@@ -68,9 +77,22 @@ export function HowItWorksSteps() {
 
   useEffect(() => {
     if (!running) return;
-    const timer = setTimeout(() => setActive((i) => (i + 1) % STEPS.length), STEP_MS);
+    const timer = setTimeout(() => setTarget((i) => (i + 1) % STEPS.length), STEP_MS);
     return () => clearTimeout(timer);
   }, [running, active]);
+
+  useEffect(() => {
+    if (target === active) return;
+    const wait = Math.max(0, MIN_SCENE_MS - (Date.now() - shownAt.current));
+    const timer = setTimeout(() => {
+      // The rail fills the way the reader is moving: down the page, or back up. The phone timer wraps
+      // from the last step to the first and still counts as moving on.
+      setDirection(target > active || !desktop ? 'down' : 'up');
+      setActive(target);
+      shownAt.current = Date.now();
+    }, wait);
+    return () => clearTimeout(timer);
+  }, [target, active, desktop]);
 
   // Desktop: a step becomes active when it crosses a line across the middle of the window.
   useEffect(() => {
@@ -78,7 +100,7 @@ export function HowItWorksSteps() {
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting) setActive(Number((entry.target as HTMLElement).dataset.step));
+          if (entry.isIntersecting) setTarget(Number((entry.target as HTMLElement).dataset.step));
         }
       },
       { rootMargin: '-50% 0px -50% 0px' },
@@ -88,8 +110,9 @@ export function HowItWorksSteps() {
   }, [desktop]);
 
   function choose(i: number) {
-    setActive(i);
-    if (desktop) steps.current[i]?.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+    setTarget(i);
+    const el = steps.current[i];
+    if (desktop && el) scrollToCenter(el);
   }
 
   const { Scene } = STEPS[active];
@@ -106,14 +129,14 @@ export function HowItWorksSteps() {
           const isActive = i === active;
           return (
             <li key={step.title} ref={(el) => void (steps.current[i] = el)} data-step={i} className="relative">
-              {/* The rail: grey for every step. The active step's fills top to bottom: over the step's time on
+              {/* The rail: grey for every step. The active step's fills in the direction of travel: over the step's time on
                   phones, quickly on desktop (where scrolling, not time, moves the steps on). */}
               <span aria-hidden className="absolute top-0 bottom-0 left-0 w-0.5 rounded-full bg-border" />
               {isActive && (
                 <motion.span
                   key={`${active}-${running}`}
                   aria-hidden
-                  className="absolute top-0 bottom-0 left-0 w-0.5 origin-top rounded-full bg-foreground"
+                  className={cn('absolute top-0 bottom-0 left-0 w-0.5 rounded-full bg-foreground', direction === 'down' ? 'origin-top' : 'origin-bottom')}
                   initial={{ scaleY: running || desktop ? 0 : 1 }}
                   animate={{ scaleY: 1 }}
                   transition={running ? { duration: STEP_MS / 1000, ease: 'linear' } : { duration: desktop ? 0.4 : 0, ease: [0.22, 1, 0.36, 1] }}

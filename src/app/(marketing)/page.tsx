@@ -1,10 +1,11 @@
-import { ArrowRight, Check, EyeOff } from 'lucide-react';
+import { ArrowRight, EyeOff } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CheckList } from '@/components/marketing/check-list';
 import { FaqList, type FaqItem } from '@/components/marketing/faq-list';
 import { HeroReportCard } from '@/components/marketing/hero-report-card';
 import { HowItWorksSteps } from '@/components/marketing/how-it-works';
+import { NextStepsPanel } from '@/components/marketing/next-steps-panel';
 import { DEMO_HREF } from '@/components/marketing/nav-links';
 import { ReportPreview } from '@/components/marketing/report-preview';
 import { Reveal } from '@/components/marketing/reveal';
@@ -180,16 +181,9 @@ function WhatYouGet() {
   );
 }
 
-// Example questions from a report, each pointing at the session it came from. Made up.
-const NEXT_ROUND_QUESTIONS = [
-  { text: 'You found the cause of the timeout bug. Walk me through how you narrowed it down.', source: 'Session 2 · strong root-cause work' },
-  { text: 'Tests ran only at the end of each change. How would you check a fix for a flaky failure before merging?', source: 'Session 1 · verification' },
-  { text: 'You kept the agent’s rewrite of the retry logic without reading it. What would you look for now?', source: 'Session 3 · understanding' },
-];
-
 // What happens after the report: questions for the next round, and a first interview run by us
 // (offered while demand is tested, 2026-12-05; details are discussed on a demo call).
-// Each half shows what the product produces, not a feature description.
+// Each half shows what the product produces, not a feature description (components/marketing/next-steps-panel.tsx).
 function NextSteps() {
   return (
     <section id="next-steps" aria-labelledby="next-steps-title" className="scroll-mt-16 border-t">
@@ -202,54 +196,9 @@ function NextSteps() {
             lead="The report points at what to dig into, so the next round is about the candidate’s real work."
           />
         </Reveal>
-        <Reveal className="mt-12">
-          <div className="grid divide-y overflow-hidden rounded-2xl border bg-card md:grid-cols-2 md:divide-x md:divide-y-0">
-            <div className="p-6 sm:p-8">
-              <p className="text-sm text-muted-foreground">In every report</p>
-              <h3 className="mt-1 text-lg font-semibold tracking-tight">Questions for the next round</h3>
-              <p className="mt-2 text-[15px] leading-relaxed text-pretty text-muted-foreground">
-                Tied to moments in the candidate’s sessions: where they were strong, and where to push.
-              </p>
-              <ol className="mt-6 divide-y border-y">
-                {NEXT_ROUND_QUESTIONS.map((q, i) => (
-                  <li key={q.text} className="flex gap-4 py-4">
-                    <span className="w-4 shrink-0 text-sm font-medium text-muted-foreground tabular-nums">{i + 1}</span>
-                    <div>
-                      <p className="text-sm text-pretty">{q.text}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">{q.source}</p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </div>
-
-            <div className="p-6 sm:p-8">
-              <p className="text-sm text-muted-foreground">Before you meet them</p>
-              <h3 className="mt-1 text-lg font-semibold tracking-tight">A first interview, run by us</h3>
-              <p className="mt-2 text-[15px] leading-relaxed text-pretty text-muted-foreground">
-                We talk to each candidate about their own sessions and add what they said to the report, so you meet the right people
-                already knowing where they stand.
-              </p>
-              <div className="mt-6 space-y-3" aria-label="Example from an interview">
-                <div className="max-w-[88%] rounded-2xl rounded-tl-sm bg-muted px-4 py-3">
-                  <p className="text-xs text-muted-foreground">Interviewer</p>
-                  <p className="mt-1 text-sm text-pretty">In session 2 the agent suggested a longer timeout. You said no. Why?</p>
-                </div>
-                <div className="ml-auto max-w-[88%] rounded-2xl rounded-tr-sm border px-4 py-3">
-                  <p className="text-xs text-muted-foreground">Candidate</p>
-                  <p className="mt-1 text-sm text-pretty">
-                    It would have hidden the bug. The window was in seconds and the clock in milliseconds, so I wanted a test at the boundary
-                    first.
-                  </p>
-                </div>
-                <p className="flex items-center gap-2 border-t pt-4 text-xs text-muted-foreground">
-                  <Check aria-hidden className="size-3.5 text-success" />
-                  Summary added to the report
-                </p>
-              </div>
-            </div>
-          </div>
-        </Reveal>
+        <div className="mt-12">
+          <NextStepsPanel />
+        </div>
       </div>
     </section>
   );
