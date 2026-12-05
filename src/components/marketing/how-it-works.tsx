@@ -3,9 +3,8 @@
 // "How it works" on the landing page: four steps on the left, and a stage on the right that plays a short
 // scene for the active step, built from real-looking product UI (no images).
 // - Desktop: the stage stays centred in the window while the section scrolls by, and the step crossing the
-//   middle of the window becomes active. While the section is on screen, one swipe scrolls at most about
-//   one step (limitSwipe in smooth-scroll.ts), and each scene plays for at least MIN_SCENE_MS before the
-//   next replaces it. Clicking a step scrolls it to the middle.
+//   middle of the window becomes active. Each scene plays for at least MIN_SCENE_MS before the next
+//   replaces it. Clicking a step scrolls it to the middle.
 // - Phones: the stage sits above the list and the active step moves on by itself (paused while hovered or
 //   off screen); tapping a step jumps to it.
 // With reduced motion nothing advances on its own and each scene shows its final state.
@@ -13,7 +12,7 @@ import { AnimatePresence, motion, useInView, useReducedMotion } from 'motion/rea
 import { Check, MousePointer2 } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ScoreBar } from '@/components/marketing/score-bar';
-import { limitSwipe, scrollToCenter } from '@/components/marketing/smooth-scroll';
+import { scrollToCenter } from '@/components/marketing/smooth-scroll';
 import { StatusBadge } from '@/components/marketing/status-badge';
 import { dimension, overallScore, type DimensionId } from '@/lib/rubric';
 import { scoreColor } from '@/lib/score-color';
@@ -23,8 +22,6 @@ const STEP_MS = 6000;
 // A scene plays for at least this long before the next one replaces it. Scrolling quickly past several
 // steps jumps straight to the one you stop on instead of rushing through the ones in between.
 const MIN_SCENE_MS = 900;
-// How far one swipe can scroll while the section is on screen: about one step.
-const SWIPE_BUDGET_PX = 205;
 const DESKTOP = '(min-width: 1024px)';
 
 // True on desktop widths (the scroll-driven layout). The server render assumes phones.
@@ -115,12 +112,6 @@ export function HowItWorksSteps() {
     steps.current.forEach((el) => el && observer.observe(el));
     return () => observer.disconnect();
   }, [desktop]);
-
-  // Desktop: one swipe moves about one step while the section is on screen; normal again once it's left.
-  useEffect(() => {
-    limitSwipe(desktop && inView ? SWIPE_BUDGET_PX : null);
-    return () => limitSwipe(null);
-  }, [desktop, inView]);
 
   function entered() {
     setReplay((n) => n + 1);
