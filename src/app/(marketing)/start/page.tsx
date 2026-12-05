@@ -1,4 +1,4 @@
-import { Ban, Check, FolderClosed, KeyRound, ShieldCheck } from 'lucide-react';
+import { Ban, Check, ShieldCheck } from 'lucide-react';
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { CheckList } from '@/components/marketing/check-list';
@@ -20,7 +20,7 @@ const FAQ: FaqItem[] = [
   },
   {
     question: 'Will the hiring team read my prompts?',
-    answer: 'No. They see the analysis of how you worked: scores, two checks and some follow-up questions. Not your prompts.',
+    answer: 'No. They see an analysis of how you worked and some follow-up questions. Not your prompts.',
   },
   {
     question: 'Can I choose which sessions to share?',
@@ -29,7 +29,7 @@ const FAQ: FaqItem[] = [
   {
     question: 'What if a session contains a secret?',
     answer:
-      'It is removed before anything is saved. The report does say where secrets showed up, because that is one of the two checks, but the secret itself is never shown.',
+      'It is removed before anything is saved, and the secret itself is never shown to anyone.',
   },
   {
     question: 'What if a session can’t be cleaned?',
@@ -100,34 +100,6 @@ export default function StartPage() {
                   'Your prompts, with the hiring team. They see the analysis only.',
                 ]}
               />
-            </div>
-          </Reveal>
-        </div>
-      </section>
-
-      <section aria-labelledby="before-title" className="mt-20">
-        <Reveal>
-          <h2 id="before-title" className="text-2xl font-semibold tracking-tight">
-            Before you start
-          </h2>
-        </Reveal>
-        <div className="mt-6 grid gap-4 sm:grid-cols-2">
-          <Reveal className="h-full">
-            <div className="h-full rounded-2xl border p-6">
-              <FolderClosed aria-hidden className="size-5" />
-              <h3 className="mt-4 font-medium">Use a separate project folder</h3>
-              <p className="mt-1.5 text-[15px] leading-relaxed text-pretty text-muted-foreground">
-                Keep each project in its own folder. The report notes any work that reached outside the project folder.
-              </p>
-            </div>
-          </Reveal>
-          <Reveal delay={0.08} className="h-full">
-            <div className="h-full rounded-2xl border p-6">
-              <KeyRound aria-hidden className="size-5" />
-              <h3 className="mt-4 font-medium">Don’t paste secrets</h3>
-              <p className="mt-1.5 text-[15px] leading-relaxed text-pretty text-muted-foreground">
-                Secrets are removed before anything is saved, but a key typed into a prompt still counts against you in the secret check.
-              </p>
             </div>
           </Reveal>
         </div>
