@@ -3,7 +3,9 @@
 // "How it works" on the landing page: four steps on the left, and a stage on the right that plays a short
 // scene for the active step, built from real-looking product UI (no images).
 // - Desktop: the stage stays centred in the window while the section scrolls by, and the step crossing the
-//   middle of the window becomes active. Clicking a step scrolls it to the middle.
+//   middle of the window becomes active. The page then eases that step to the middle and holds the scroll
+//   until its scene has played (a "brake"), so a quick scroll can't skip past a step unseen. Clicking a
+//   step scrolls it to the middle the same way.
 // - Phones: the stage sits above the list and the active step moves on by itself (paused while hovered or
 //   off screen); tapping a step jumps to it.
 // With reduced motion nothing advances on its own and each scene shows its final state.
@@ -11,7 +13,7 @@ import { AnimatePresence, motion, useInView, useReducedMotion } from 'motion/rea
 import { Check, MousePointer2 } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ScoreBar } from '@/components/marketing/score-bar';
-import { scrollToCenter } from '@/components/marketing/smooth-scroll';
+import { holdScroll, scrollToCenter, smoothScrollOn } from '@/components/marketing/smooth-scroll';
 import { StatusBadge } from '@/components/marketing/status-badge';
 import { dimension, overallScore, type DimensionId } from '@/lib/rubric';
 import { scoreColor } from '@/lib/score-color';
@@ -20,7 +22,7 @@ import { cn } from '@/lib/utils';
 const STEP_MS = 6000;
 // A scene plays for at least this long before the next one replaces it. Scrolling quickly past several
 // steps jumps straight to the one you stop on instead of rushing through the ones in between.
-const MIN_SCENE_MS = 1100;
+const MIN_SCENE_MS = 900;
 const DESKTOP = '(min-width: 1024px)';
 
 // True on desktop widths (the scroll-driven layout). The server render assumes phones.
@@ -36,23 +38,28 @@ function useDesktop() {
   );
 }
 
+// `ms` is how long the step's scene takes to play; the desktop brake holds the scroll for that long.
 const STEPS = [
   {
+    ms: 2900,
     title: 'Candidates apply from your careers page',
     body: 'Add our link or button to any opening on your careers page. Candidates who click it land on a page in your company’s name, enter their email and receive a personal invite code.',
     Scene: ApplyScene,
   },
   {
+    ms: 2400,
     title: 'They share real work',
     body: 'The candidate installs one plugin for their coding agent and chooses which past sessions to share. Nothing leaves their machine unless they pick it, and secrets are removed before anything is stored.',
     Scene: ShareScene,
   },
   {
+    ms: 2100,
     title: 'You get a report',
     body: 'Each candidate is scored on the rubric you chose for the opening, with evidence from their sessions and two checks on how they handle secrets and project boundaries.',
     Scene: ReportScene,
   },
   {
+    ms: 2300,
     title: 'Plan the next round',
     body: 'Every report comes with interview questions drawn from the candidate’s own work, the key decisions they made with the agent, and what your company builds. Or have us run a first AI interview and add the answers to the report.',
     Scene: NextRoundScene,
@@ -70,6 +77,9 @@ export function HowItWorksSteps() {
   const [direction, setDirection] = useState<'down' | 'up'>('down');
   const shownAt = useRef(0);
   const [hovered, setHovered] = useState(false);
+  // Bumped each time the section scrolls into view, so the active scene replays instead of having
+  // finished unseen while the reader was further up (or down) the page.
+  const [replay, setReplay] = useState(0);
   const desktop = useDesktop();
   const steps = useRef<(HTMLLIElement | null)[]>([]);
   // The timer only runs on phones; on desktop, scrolling picks the step.
@@ -109,6 +119,31 @@ export function HowItWorksSteps() {
     return () => observer.disconnect();
   }, [desktop]);
 
+  // The brake: when a new step is shown on desktop, ease it to the middle and hold the scroll while its
+  // scene plays. Skipped on first render, without smooth scrolling (reduced motion), and off screen.
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    const el = steps.current[active];
+    if (!desktop || !inView || !el || !smoothScrollOn()) return;
+    holdScroll(STEPS[active].ms);
+    scrollToCenter(el);
+    // Runs only when the shown step changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
+
+  function entered() {
+    setReplay((n) => n + 1);
+    const el = steps.current[active];
+    if (desktop && el && smoothScrollOn()) {
+      holdScroll(STEPS[active].ms);
+      scrollToCenter(el);
+    }
+  }
+
   function choose(i: number) {
     setTarget(i);
     const el = steps.current[i];
@@ -118,8 +153,10 @@ export function HowItWorksSteps() {
   const { Scene } = STEPS[active];
 
   return (
-    <div
+    <motion.div
       ref={ref}
+      onViewportEnter={entered}
+      viewport={{ amount: 0.35 }}
       className="mt-12 grid gap-8 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] lg:gap-12"
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
@@ -175,7 +212,7 @@ export function HowItWorksSteps() {
           />
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
-              key={active}
+              key={`${active}-${replay}`}
               className="absolute inset-0 flex items-center justify-center p-5 sm:p-8"
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
@@ -190,7 +227,7 @@ export function HowItWorksSteps() {
           </p>
         </div>
       </div>
-    </div>
+    </motion.div>
   );
 }
 
@@ -215,7 +252,7 @@ function useTyped(text: string, start: boolean) {
   const [count, setCount] = useState(0);
   useEffect(() => {
     if (!start || reduce) return;
-    const timer = setInterval(() => setCount((n) => (n >= text.length ? n : n + 1)), 50);
+    const timer = setInterval(() => setCount((n) => (n >= text.length ? n : n + 1)), 35);
     return () => clearInterval(timer);
   }, [start, reduce, text]);
   return reduce ? text : text.slice(0, count);
@@ -237,7 +274,7 @@ const appear = { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 }, t
 const EMAIL = 'alex.morgan@example.com';
 
 function ApplyScene() {
-  const phase = usePhase([1400, 1900, 3400, 3800]);
+  const phase = usePhase([900, 1300, 2300, 2600]);
   const typed = useTyped(EMAIL, phase >= 2);
   return (
     <div className="relative w-full max-w-md">
@@ -265,7 +302,7 @@ function ApplyScene() {
                       className="absolute -right-2 -bottom-4"
                       initial={{ opacity: 0, x: 70, y: 60 }}
                       animate={{ opacity: 1, x: 0, y: 0 }}
-                      transition={{ duration: 1.1, ease: [0.22, 1, 0.36, 1], delay: 0.2 }}
+                      transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1], delay: 0.1 }}
                     >
                       <MousePointer2 className="size-5 fill-foreground text-background" />
                     </motion.span>
@@ -318,7 +355,7 @@ const SESSIONS = [
 ];
 
 function ShareScene() {
-  const phase = usePhase([700, 1300, 1900, 2700, 3400]);
+  const phase = usePhase([450, 850, 1250, 1750, 2200]);
   const picked = [phase >= 1, false, phase >= 2, phase >= 3];
   return (
     <Frame title="Claude Code · /inplu:share">
@@ -420,7 +457,7 @@ const QUESTIONS = [
 ];
 
 function NextRoundScene() {
-  const phase = usePhase([300, 1100, 2200]);
+  const phase = usePhase([250, 900, 1800]);
   return (
     <Frame title="Next round · Alex Morgan">
       <ul className="space-y-2">
