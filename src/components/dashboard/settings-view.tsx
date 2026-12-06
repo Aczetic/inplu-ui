@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CampaignStatusBadge } from '@/components/campaigns/campaign-parts';
-import { checkRole, INVITE_TTL_MAX, INVITE_TTL_MIN, ROLE_MAX_LENGTH, ROLES_MAX } from '@/lib/account';
+import { canAdminCampaign, checkRole, INVITE_TTL_MAX, INVITE_TTL_MIN, ROLE_MAX_LENGTH, ROLES_MAX } from '@/lib/account';
 import { api } from '@/lib/api';
 import { PRODUCT_NAME } from '@/lib/brand';
 import { plural } from '@/lib/stage';
@@ -365,7 +365,8 @@ function InvitesSection({ me }: { me: User }) {
 
 function TeamSection() {
   const { campaigns, loading, error } = useCampaigns();
-  const owned = campaigns.filter((c) => c.access === 'owner');
+  // Owners and admins can invite team members (src/lib/account.ts).
+  const owned = campaigns.filter((c) => canAdminCampaign(c.access));
   const sharedWithMe = campaigns.length - owned.length;
 
   return (
@@ -373,7 +374,7 @@ function TeamSection() {
       title="Team"
       description={
         <>
-          Access is given per campaign. Open a campaign and use Share to give a teammate access.{' '}
+          Access is given per campaign, as Viewer, Editor or Admin. Open a campaign and use &ldquo;Invite team members&rdquo;.{' '}
           <Link href="/dashboard/campaigns" className="text-foreground underline underline-offset-4">
             Go to Campaigns
           </Link>
@@ -389,7 +390,7 @@ function TeamSection() {
         <p className="text-sm text-muted-foreground">Your campaigns couldn’t be loaded. Reload the page to try again.</p>
       ) : owned.length === 0 ? (
         <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-          <p>You don’t own any campaigns yet. Once you create one, you can share it from its page.</p>
+          <p>You don’t own or administer any campaigns yet. Once you create one, you can invite team members from its page.</p>
           <Button asChild size="sm" variant="outline" className="mt-3">
             <Link href="/dashboard/campaigns/new">New campaign</Link>
           </Button>
@@ -397,8 +398,8 @@ function TeamSection() {
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
-            You own {plural(owned.length, 'campaign')}. On its page, enter a teammate’s email under &ldquo;Share with your team&rdquo;; they get a link and see its
-            candidates and reports once they sign in with that address.
+            You can invite team members to {plural(owned.length, 'campaign')}. On its page, enter a teammate’s email and role under &ldquo;Invite team
+            members&rdquo;; they get a link and join once they sign in with that address.
           </p>
           <ul className="divide-y rounded-lg border">
             {owned.map((c) => (
@@ -421,7 +422,7 @@ function TeamSection() {
       )}
       {!loading && !error && sharedWithMe > 0 && (
         <p className="text-xs text-muted-foreground">
-          {plural(sharedWithMe, 'campaign')} {sharedWithMe === 1 ? 'was' : 'were'} shared with you; only their owners can share them further.
+          {plural(sharedWithMe, 'campaign')} {sharedWithMe === 1 ? 'was' : 'were'} shared with you as a viewer or editor; only their owners and admins can invite others.
         </p>
       )}
     </Section>

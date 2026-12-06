@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
-import { roleSuggestions } from '@/lib/account';
+import { canEditCampaign, canEditInvite, roleSuggestions } from '@/lib/account';
 import { api } from '@/lib/api';
 import { LIVE_DATA } from '@/lib/live/mode';
 import { inviteStage, plural } from '@/lib/stage';
@@ -47,7 +47,8 @@ const isOpen = (inv: InviteRow) => !['revoked', 'expired', 'report', 'failed', '
 export function Invites() {
   const { invites, loading } = useInvites();
   const { me } = useMe();
-  const [created, setCreated] = useState<{ rows: CreatedInvite[]; names: Record<string, string | undefined> } | null>(null);
+  const { campaigns } = useCampaigns(); // the account's role in each, for the row actions
+  const [created, setCreated] = useState<CreatedInvite[] | null>(null);
   // How long invites last is the account's setting (Settings > Invites).
   const validity = me ? (
     <>
@@ -69,16 +70,16 @@ export function Invites() {
       <AnimatePresence mode="wait" initial={false}>
         {created ? (
           <motion.div key="done" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}>
-            <Created rows={created.rows} names={created.names} onMore={() => setCreated(null)} />
+            <Created rows={created} onMore={() => setCreated(null)} />
           </motion.div>
         ) : (
           <motion.div key="form" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}>
-            <InviteForm invites={invites} accountRoles={me?.roles ?? []} onCreated={(rows, names) => setCreated({ rows, names })} />
+            <InviteForm invites={invites} accountRoles={me?.roles ?? []} onCreated={setCreated} />
           </motion.div>
         )}
       </AnimatePresence>
 
-      <SentInvites invites={invites} loading={loading} />
+      <SentInvites invites={invites} loading={loading} campaigns={campaigns} />
     </FadeIn>
   );
 }
@@ -88,6 +89,7 @@ export function Invites() {
 const STATE_LABEL: Record<Checked['state'], { text: string; tone: 'green' | 'red' | 'amber' | 'neutral' }> = {
   ok: { text: 'Ready', tone: 'green' },
   invalid: { text: 'Not an email address', tone: 'red' },
+  badName: { text: 'Name not accepted', tone: 'red' },
   duplicate: { text: 'Listed twice', tone: 'amber' },
   invited: { text: 'Already has an open invite', tone: 'amber' },
 };
@@ -99,7 +101,7 @@ function InviteForm({
 }: {
   invites: InviteRow[];
   accountRoles: string[];
-  onCreated: (rows: CreatedInvite[], names: Record<string, string | undefined>) => void;
+  onCreated: (rows: CreatedInvite[]) => void;
 }) {
   const [text, setText] = useState('');
   // The preview checks the addresses once typing pauses (or on blur, or when a separator is typed), so a
@@ -117,8 +119,8 @@ function InviteForm({
   const [fetched, setFetched] = useState<{ at: number; list: Campaign[] } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const campaigns = fetched && fetched.at > loadedAt ? fetched.list : loadedCampaigns;
-  // Closed campaigns take no new candidates.
-  const openCampaigns = campaigns.filter((c) => c.status === 'open');
+  // Expired (closed) campaigns take no new candidates, and viewers can't invite (src/lib/account.ts).
+  const openCampaigns = campaigns.filter((c) => c.status === 'open' && canEditCampaign(c.access));
   const campaign = campaignId === NO_CAMPAIGN ? undefined : campaigns.find((c) => c.id === campaignId);
 
   function onPickerOpen(open: boolean) {
@@ -193,11 +195,10 @@ function InviteForm({
     setSending(true);
     try {
       const rows = await api.createInvites({
-        emails: toSend.map((r) => r.email),
+        invitees: toSend.map((r) => ({ email: r.email, name: r.name })),
         role: inviteRole,
         campaignId: campaign?.id,
       });
-      const names = Object.fromEntries(toSend.map((r) => [r.email, r.name]));
       const notEmailed = rows.filter((r) => !r.emailed).length;
       toast.success(createdTitle(rows), {
         description: notEmailed ? `${notEmailed} not emailed: send their codes yourself.` : `For the ${inviteRole} role.`,
@@ -207,7 +208,7 @@ function InviteForm({
       settleText('');
       setCsv(null);
       setRemoved(new Set());
-      onCreated(rows, names);
+      onCreated(rows);
     } catch (err) {
       toast.error(errorText(err, "The invites couldn't be created. Try again."));
     } finally {
@@ -219,7 +220,7 @@ function InviteForm({
     <Panel bodyClassName="grid gap-6 p-4 sm:p-5 lg:grid-cols-2">
       <div className="min-w-0 space-y-4">
         <div className="space-y-1.5">
-          <Label htmlFor="invite-emails">Email addresses</Label>
+          <Label htmlFor="invite-emails">Candidates</Label>
           <div
             onDragOver={(e) => {
               e.preventDefault();
@@ -245,13 +246,13 @@ function InviteForm({
                 if (/[\n,;]\s*$/.test(value)) settleText(value);
               }}
               onBlur={() => settleText(text)}
-              placeholder={'ana@example.com, li.wei@example.com\nJordan Reyes <jordan@example.com>'}
+              placeholder={'Jordan Reyes <jordan@example.com>\nana@example.com'}
               className="min-h-32 font-mono text-[13px]"
               aria-describedby="invite-emails-help"
             />
           </div>
           <p id="invite-emails-help" className="text-xs text-muted-foreground">
-            Separate addresses with commas, spaces or new lines. You can also drop a CSV file here.
+            One per line: Name &lt;email&gt;, or just the email. You can also drop a CSV file with a name column here.
           </p>
         </div>
 
@@ -309,7 +310,7 @@ function InviteForm({
           </Select>
           {LIVE_DATA && !campaignsLoading && !refreshing && openCampaigns.length === 0 && (
             <p className="text-xs text-muted-foreground">
-              You need an open campaign first.{' '}
+              You need an open campaign where you can invite candidates.{' '}
               <Link href="/dashboard/campaigns/new" className="text-foreground underline underline-offset-4">
                 Create one
               </Link>
@@ -418,7 +419,7 @@ function createdTitle(rows: CreatedInvite[]): string {
   return `${plural(rows.length, 'invite')} created, ${emailed} emailed`;
 }
 
-function Created({ rows, names, onMore }: { rows: CreatedInvite[]; names: Record<string, string | undefined>; onMore: () => void }) {
+function Created({ rows, onMore }: { rows: CreatedInvite[]; onMore: () => void }) {
   const all = rows.map((r) => `${r.candidateEmail}\t${r.code}`).join('\n');
   const notEmailed = rows.filter((r) => !r.emailed);
   const downloadsLink = `${typeof window === 'undefined' ? '' : window.location.origin}/start`;
@@ -457,7 +458,7 @@ function Created({ rows, names, onMore }: { rows: CreatedInvite[]; names: Record
         {rows.map((r) => (
           <StaggerItem key={r.id} className="flex items-center gap-3 px-3 py-2">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{names[r.candidateEmail] ?? displayName(r)}</p>
+              <p className="truncate text-sm font-medium">{displayName(r)}</p>
               <p className="truncate text-xs text-muted-foreground">{r.candidateEmail}</p>
             </div>
             {!r.emailed && (
@@ -476,7 +477,20 @@ function Created({ rows, names, onMore }: { rows: CreatedInvite[]; names: Record
 
 /* ---------- Sent invites ---------- */
 
-function InviteActions({ inv, busy, onResend, onRevoke }: { inv: InviteRow; busy: boolean; onResend: (inv: InviteRow) => void; onRevoke: (inv: InviteRow) => void }) {
+// Resend and Revoke only for editors and above in the invite's campaign; anyone can open the candidate.
+function InviteActions({
+  inv,
+  busy,
+  canEdit,
+  onResend,
+  onRevoke,
+}: {
+  inv: InviteRow;
+  busy: boolean;
+  canEdit: boolean;
+  onResend: (inv: InviteRow) => void;
+  onRevoke: (inv: InviteRow) => void;
+}) {
   const open = isOpen(inv);
   const wait = useResendWait(inv.lastEmailedAt); // the invite email goes out at most once per 2 minutes
   return (
@@ -490,21 +504,25 @@ function InviteActions({ inv, busy, onResend, onRevoke }: { inv: InviteRow; busy
         <DropdownMenuItem asChild>
           <Link href={`/dashboard/candidates/${inv.id}`}>Open candidate</Link>
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={!open || !inv.candidateEmail || wait > 0} onSelect={() => onResend(inv)} className="whitespace-nowrap tabular-nums">
-          <Send />
-          {open && wait > 0 ? `Resend in ${formatCountdown(wait)}` : 'Resend invite'}
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={!open} variant="destructive" onSelect={() => onRevoke(inv)}>
-          <X />
-          Revoke
-        </DropdownMenuItem>
+        {canEdit && (
+          <>
+            <DropdownMenuItem disabled={!open || !inv.candidateEmail || wait > 0} onSelect={() => onResend(inv)} className="whitespace-nowrap tabular-nums">
+              <Send />
+              {open && wait > 0 ? `Resend in ${formatCountdown(wait)}` : 'Resend invite'}
+            </DropdownMenuItem>
+            <DropdownMenuItem disabled={!open} variant="destructive" onSelect={() => onRevoke(inv)}>
+              <X />
+              Revoke
+            </DropdownMenuItem>
+          </>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
 
-function SentInvites({ invites, loading }: { invites: InviteRow[]; loading: boolean }) {
+function SentInvites({ invites, loading, campaigns }: { invites: InviteRow[]; loading: boolean; campaigns: Campaign[] }) {
   const [revoking, setRevoking] = useState<InviteRow | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const rows = useMemo(() => [...invites].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)), [invites]);
@@ -576,8 +594,8 @@ function SentInvites({ invites, loading }: { invites: InviteRow[]; loading: bool
                 {rows.map((inv) => (
                   <TableRow key={inv.id}>
                     <TableCell className="max-w-60 pl-4">
-                      <p className="truncate font-medium">{inv.candidateEmail}</p>
-                      {inv.candidateName && <p className="truncate text-xs text-muted-foreground">{inv.candidateName}</p>}
+                      <p className="truncate font-medium">{displayName(inv)}</p>
+                      <p className="truncate text-xs text-muted-foreground">{inv.candidateEmail}</p>
                     </TableCell>
                     <TableCell className="max-w-40 truncate text-muted-foreground">{inv.role}</TableCell>
                     <TableCell>
@@ -597,7 +615,7 @@ function SentInvites({ invites, loading }: { invites: InviteRow[]; loading: bool
                       </time>
                     </TableCell>
                     <TableCell className="pr-4 text-right">
-                      <InviteActions inv={inv} busy={busy === inv.id} onResend={resend} onRevoke={setRevoking} />
+                      <InviteActions inv={inv} busy={busy === inv.id} canEdit={canEditInvite(inv.campaignId, campaigns)} onResend={resend} onRevoke={setRevoking} />
                     </TableCell>
                   </TableRow>
                 ))}
@@ -609,12 +627,12 @@ function SentInvites({ invites, loading }: { invites: InviteRow[]; loading: bool
               <li key={inv.id} className="space-y-2 px-4 py-3">
                 <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{inv.candidateEmail}</p>
+                    <p className="truncate text-sm font-medium">{displayName(inv)}</p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {inv.role} · sent {timeAgo(inv.createdAt)}
+                      {inv.candidateEmail} · {inv.role} · sent {timeAgo(inv.createdAt)}
                     </p>
                   </div>
-                  <InviteActions inv={inv} busy={busy === inv.id} onResend={resend} onRevoke={setRevoking} />
+                  <InviteActions inv={inv} busy={busy === inv.id} canEdit={canEditInvite(inv.campaignId, campaigns)} onResend={resend} onRevoke={setRevoking} />
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <StageBadge stage={inviteStage(inv)} />

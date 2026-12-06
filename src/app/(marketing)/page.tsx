@@ -39,7 +39,7 @@ const FAQ: FaqItem[] = [
   {
     question: 'What does the candidate have to do?',
     answer:
-      'Click the link on your careers page, enter their email and use the invite code we send them to install one plugin for their coding agent. Then they run one command and pick the past sessions to share. There is no task to complete and nothing extra to write.',
+      'Click the link on your careers page, enter their name and email and use the invite code we send them to install one plugin for their coding agent. Then they run one command and pick the past sessions to share. There is no task to complete and nothing extra to write.',
   },
   {
     question: 'Can a candidate game it?',

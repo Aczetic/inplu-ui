@@ -7,18 +7,23 @@
 // - without it: a line saying where codes come from.
 // Either way "I have a code" opens the code field, so nobody arriving without a link is stuck. Until a code is
 // known the install command shows the INV-XXXX-XXXX placeholder.
+// Once a code is known, the page looks up its invite (api.getPublicInvite; live: /api/invite). An open invite
+// without a name asks "Your name" first (name-step.tsx) and shows the steps after it. If the lookup fails, the
+// steps show anyway: the name is nice to have, not a reason to block the candidate.
 import { Download, ExternalLink, MessageSquarePlus, Puzzle, Terminal } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
-import { useId, useState } from 'react';
-import { ApplyForm, Sent } from '@/components/marketing/apply-form';
+import { useEffect, useId, useState } from 'react';
+import { ApplyForm, Sent, type Applicant } from '@/components/marketing/apply-form';
 import { CommandBlock } from '@/components/marketing/command-block';
 import { CopyButton } from '@/components/marketing/copy-button';
 import { INVITE_CODE_PLACEHOLDER, normalizeInviteCode } from '@/components/marketing/invite-code';
+import { NameStep } from '@/components/marketing/name-step';
 import { Reveal } from '@/components/marketing/reveal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
+import { api } from '@/lib/api';
 import { installCommands, PLUGIN } from '@/lib/brand';
 
 const CLAUDE_CODE_SETUP_URL = 'https://code.claude.com/docs/en/setup';
@@ -40,15 +45,40 @@ export function StartFlowFallback() {
 // The campaign behind ?c=: usable until the apply route says it is unknown (404) or closed (409).
 type CampaignState = 'open' | 'gone' | 'closed';
 
+// Whether to ask the candidate's name for this code: 'ask' for an open invite without one, 'done' otherwise
+// (named, closed, unknown, or the lookup failed). Until the answer for the current code is back: checking.
+type NameState = 'checking' | 'ask' | 'done';
+
+function useNameState(code: string | null): [NameState, () => void] {
+  const [answer, setAnswer] = useState<{ code: string; state: NameState } | null>(null);
+  useEffect(() => {
+    if (!code) return;
+    let current = true;
+    api
+      .getPublicInvite(code)
+      .then((invite) => {
+        const open = invite && (invite.status === 'pending' || invite.status === 'accepted');
+        if (current) setAnswer({ code, state: open && !invite.candidateName ? 'ask' : 'done' });
+      })
+      .catch(() => current && setAnswer({ code, state: 'done' }));
+    return () => {
+      current = false;
+    };
+  }, [code]);
+  const state: NameState = !code ? 'done' : answer?.code === code ? answer.state : 'checking';
+  return [state, () => code && setAnswer({ code, state: 'done' })];
+}
+
 function StartFlow({ urlCode, campaignId, pending = false }: { urlCode: string | null; campaignId: string | null; pending?: boolean }) {
   const [code, setCode] = useState<string | null>(() => normalizeInviteCode(urlCode));
   const [editing, setEditing] = useState(false);
   const [haveCode, setHaveCode] = useState(false); // "I have a code" was clicked
   const [campaign, setCampaign] = useState<CampaignState>('open');
   const [sent, setSent] = useState<{ email: string; again: boolean } | null>(null);
-  const [lastEmail, setLastEmail] = useState('');
+  const [last, setLast] = useState<Applicant>({ name: '', email: '' }); // kept for "Use a different email"
   const [marketplaceCommand, installCommand] = installCommands(code ?? INVITE_CODE_PLACEHOLDER);
   const askByEmail = Boolean(campaignId) && campaign === 'open';
+  const [nameState, nameDone] = useNameState(pending ? null : code);
 
   function accept(next: string) {
     setCode(next);
@@ -97,11 +127,11 @@ function StartFlow({ urlCode, campaignId, pending = false }: { urlCode: string |
                   <div className="mt-3">
                     <ApplyForm
                       campaignId={campaignId}
-                      initial={lastEmail}
+                      initial={last}
                       help="Already got your invite code by email? Open the link in that email, or put the code in the install command below."
-                      onSent={(email, again) => {
-                        setLastEmail(email);
-                        setSent({ email, again });
+                      onSent={(applicant, again) => {
+                        setLast(applicant);
+                        setSent({ email: applicant.email, again });
                       }}
                       onGone={() => setCampaign('gone')}
                       onClosed={() => setCampaign('closed')}
@@ -133,52 +163,61 @@ function StartFlow({ urlCode, campaignId, pending = false }: { urlCode: string |
         </section>
       </Reveal>
 
-      <section aria-labelledby="steps-title">
-        <Reveal>
-          <h2 id="steps-title" className="text-2xl font-semibold tracking-tight">
-            Four steps
-          </h2>
-        </Reveal>
-        <ol className="mt-6 space-y-4">
-          <Step n={1} icon={Terminal} title="Have Claude Code installed">
-            <p>
-              If you don’t have it yet, follow{' '}
-              <a href={CLAUDE_CODE_SETUP_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-foreground underline underline-offset-4">
-                Anthropic’s install guide
-                <ExternalLink aria-hidden className="size-3.5" />
-              </a>
-              .
-            </p>
-          </Step>
-          <Step n={2} icon={Download} title="Download the plugin">
-            <p>Unzip it. You get a folder called inplu-plugin.</p>
-            <Button asChild variant="outline" size="lg" className="mt-3">
-              <a href={PLUGIN.downloadUrl} download>
-                <Download data-icon="inline-start" />
-                Download plugin
-              </a>
-            </Button>
-          </Step>
-          <Step n={3} icon={Puzzle} title="Install it with your code">
-            <p>
-              In a terminal, go to the folder that contains inplu-plugin and run these two commands.{' '}
-              {code
-                ? 'Your invite code is already in the second one.'
-                : `Your code goes where it says ${INVITE_CODE_PLACEHOLDER}. The link in your invite email fills it in for you.`}
-            </p>
-            <CommandBlock command={marketplaceCommand} className="mt-3" />
-            <CommandBlock command={installCommand} className="mt-2" />
-          </Step>
-          <Step n={4} icon={MessageSquarePlus} title="Start a new session and share">
-            <p>
-              Open a <strong className="font-medium text-foreground">new</strong> Claude Code session and type:
-            </p>
-            <CommandBlock command={PLUGIN.shareCommand} prompt=">" className="mt-3" />
-            <p className="mt-3">Read and accept the terms, pick the sessions you want to share, then submit. Submitting is final.</p>
-          </Step>
-        </ol>
-
-      </section>
+      {nameState === 'ask' && code ? (
+        <NameStep code={code} onDone={nameDone} />
+      ) : nameState === 'checking' ? (
+        <div className="space-y-4" aria-busy="true" aria-label="Checking your invite">
+          <Skeleton className="h-8 w-40" />
+          <Skeleton className="h-28 w-full rounded-2xl" />
+          <Skeleton className="h-28 w-full rounded-2xl" />
+        </div>
+      ) : (
+        <section aria-labelledby="steps-title">
+          <Reveal>
+            <h2 id="steps-title" className="text-2xl font-semibold tracking-tight">
+              Four steps
+            </h2>
+          </Reveal>
+          <ol className="mt-6 space-y-4">
+            <Step n={1} icon={Terminal} title="Have Claude Code installed">
+              <p>
+                If you don’t have it yet, follow{' '}
+                <a href={CLAUDE_CODE_SETUP_URL} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-foreground underline underline-offset-4">
+                  Anthropic’s install guide
+                  <ExternalLink aria-hidden className="size-3.5" />
+                </a>
+                .
+              </p>
+            </Step>
+            <Step n={2} icon={Download} title="Download the plugin">
+              <p>Unzip it. You get a folder called inplu-plugin.</p>
+              <Button asChild variant="outline" size="lg" className="mt-3">
+                <a href={PLUGIN.downloadUrl} download>
+                  <Download data-icon="inline-start" />
+                  Download plugin
+                </a>
+              </Button>
+            </Step>
+            <Step n={3} icon={Puzzle} title="Install it with your code">
+              <p>
+                In a terminal, go to the folder that contains inplu-plugin and run these two commands.{' '}
+                {code
+                  ? 'Your invite code is already in the second one.'
+                  : `Your code goes where it says ${INVITE_CODE_PLACEHOLDER}. The link in your invite email fills it in for you.`}
+              </p>
+              <CommandBlock command={marketplaceCommand} className="mt-3" />
+              <CommandBlock command={installCommand} className="mt-2" />
+            </Step>
+            <Step n={4} icon={MessageSquarePlus} title="Start a new session and share">
+              <p>
+                Open a <strong className="font-medium text-foreground">new</strong> Claude Code session and type:
+              </p>
+              <CommandBlock command={PLUGIN.shareCommand} prompt=">" className="mt-3" />
+              <p className="mt-3">Read and accept the terms, pick the sessions you want to share, then submit. Submitting is final.</p>
+            </Step>
+          </ol>
+        </section>
+      )}
     </div>
   );
 }

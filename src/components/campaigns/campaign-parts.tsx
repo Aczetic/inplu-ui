@@ -1,21 +1,23 @@
-// Small pieces shared by the campaign pages: the open/closed badge, the four counts and the chosen
-// rubric. Status is always written out; colour only backs it up.
+// Small pieces shared by the campaign pages: the Open/Expired badge, the counts and the chosen rubric.
+// Status is always written out; colour only backs it up.
 import { Lock } from 'lucide-react';
 import { cn } from 'cn';
 import { StatusBadge } from '@/components/dashboard/status';
 import { CATEGORIES, chosenDimensions, DIMENSIONS, type CategoryId } from '@/lib/rubric';
+import { ACCESS_LABEL } from '@/lib/account';
 import type { Campaign } from '@/lib/types';
 import { formatDate } from '@/lib/wording';
 
+// The API says open | closed; people see a closed campaign as "Expired" (eval-backend docs/ACCOUNTS.md "Round 2").
 export function CampaignStatusBadge({ status }: { status: Campaign['status'] }) {
-  return status === 'open' ? <StatusBadge tone="green">Open</StatusBadge> : <StatusBadge tone="neutral">Closed</StatusBadge>;
+  return status === 'open' ? <StatusBadge tone="green">Open</StatusBadge> : <StatusBadge tone="neutral">Expired</StatusBadge>;
 }
 
 // "5 of 10 dimensions"
 export const dimensionsLabel = (c: Pick<Campaign, 'dimensions'>) => `${c.dimensions.length} of ${DIMENSIONS.length} dimensions`;
 
-// Said next to a campaign someone else owns and shared with this account.
-export const SHARED_WITH_YOU = 'Shared with you';
+// Said next to a campaign someone else owns and shared with this account: "Shared with you as Editor".
+export const sharedWithYou = (access: Campaign['access']) => `Shared with you as ${ACCESS_LABEL[access]}`;
 
 // Applied, submitted, reports ready and flagged: four across when there's room, two by two when narrow
 // (a container query, so it fits both the list cards and the campaign page).

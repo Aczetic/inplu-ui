@@ -20,23 +20,26 @@ import { ScoreRadar } from './score-radar';
 import { PRESS, SectionTitle, where } from './shared';
 
 // `dimensions`: the campaign's chosen dimensions; without a campaign, all of them.
+// `canRetry`: the account is an editor or above in the campaign (src/lib/account.ts); viewers get no Retry.
 export function ReportTab({
   report,
   stage,
   inviteId,
   dimensions,
+  canRetry,
   onChanged,
 }: {
   report: ReportRow | null;
   stage: Stage;
   inviteId: string;
   dimensions?: DimensionId[];
+  canRetry: boolean;
   onChanged: () => void;
 }) {
   if (!report) return <NoReport stage={stage} />;
   if (report.status === 'done' && report.report) return <ReportView report={report.report} dimensions={dimensions} />;
-  if (report.status === 'failed') return <Failed row={report} inviteId={inviteId} onChanged={onChanged} />;
-  return <InProgress row={report} inviteId={inviteId} onChanged={onChanged} />;
+  if (report.status === 'failed') return <Failed row={report} inviteId={inviteId} canRetry={canRetry} onChanged={onChanged} />;
+  return <InProgress row={report} inviteId={inviteId} canRetry={canRetry} onChanged={onChanged} />;
 }
 
 // ----- States -----
@@ -74,7 +77,7 @@ function RetryButton({ inviteId, onChanged, label = 'Retry evaluation' }: { invi
   );
 }
 
-function InProgress({ row, inviteId, onChanged }: { row: ReportRow; inviteId: string; onChanged: () => void }) {
+function InProgress({ row, inviteId, canRetry, onChanged }: { row: ReportRow; inviteId: string; canRetry: boolean; onChanged: () => void }) {
   const stuck = canRetryReport(row);
   const status = row.status === 'running' ? `Started ${timeAgo(row.updatedAt)}` : `Queued ${timeAgo(row.updatedAt)}`;
   return (
@@ -86,11 +89,11 @@ function InProgress({ row, inviteId, onChanged }: { row: ReportRow; inviteId: st
             <p className="text-sm font-medium">Evaluation in progress</p>
             <p className="text-sm text-muted-foreground">
               {status}. Reports usually take a few minutes; this page updates on its own.
-              {stuck && ' This one has been waiting longer than it should, so you can restart it.'}
+              {stuck && (canRetry ? ' This one has been waiting longer than it should, so you can restart it.' : ' This one has been waiting longer than it should.')}
             </p>
           </div>
         </div>
-        {stuck && <RetryButton inviteId={inviteId} onChanged={onChanged} />}
+        {stuck && canRetry && <RetryButton inviteId={inviteId} onChanged={onChanged} />}
       </div>
       <div className="grid gap-4 md:grid-cols-[200px_1fr]">
         <Skeleton className="h-40 rounded-xl" />
@@ -105,8 +108,8 @@ function InProgress({ row, inviteId, onChanged }: { row: ReportRow; inviteId: st
   );
 }
 
-function Failed({ row, inviteId, onChanged }: { row: ReportRow; inviteId: string; onChanged: () => void }) {
-  const retry = canRetryReport(row);
+function Failed({ row, inviteId, canRetry, onChanged }: { row: ReportRow; inviteId: string; canRetry: boolean; onChanged: () => void }) {
+  const retry = canRetry && canRetryReport(row);
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-danger/30 bg-danger/5 p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex items-start gap-3">

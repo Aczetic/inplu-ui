@@ -1,8 +1,9 @@
 'use client';
 
 // Name, contact, invite code, stage, the six-step progress and the actions. Once the candidate has
-// submitted, any member of the campaign can make the final decision (Move forward or Not selected); the
-// backend emails the candidate when there's an address (eval-backend docs/ACCOUNTS.md, "Candidate decisions").
+// submitted, an editor or above in the campaign can make the final decision (Move forward or Not selected);
+// the backend emails the candidate when there's an address (eval-backend docs/ACCOUNTS.md, "Candidate
+// decisions"). Viewers see the decision but none of the actions ("Team roles"; src/lib/account.ts).
 // Resend invite emails the code again (POST /admin/invites/:id/resend) while the invite is open and has an
 // address; the toast says so only after the backend answers.
 import { useState } from 'react';
@@ -23,6 +24,7 @@ import {
 } from '@/components/ui/dialog';
 import { DecisionBadge, StageBadge, TONE_DOT } from '@/components/dashboard/status';
 import { useResendWait } from '@/components/dashboard/use-resend-wait';
+import { canEditInvite } from '@/lib/account';
 import { api } from '@/lib/api';
 import { formatCountdown } from '@/lib/auth';
 import { STAGE_STEPS, type Stage } from '@/lib/stage';
@@ -39,6 +41,7 @@ export function CandidateHeader({ data, stage, name, onChanged }: { data: Candid
   const closed = invite.status === 'completed' || invite.status === 'revoked' || stage.key === 'expired';
   const canRevoke = invite.status !== 'completed' && !stage.ended;
   const resendWait = useResendWait(invite.lastEmailedAt); // the invite email goes out at most once per 2 minutes
+  const canEdit = canEditInvite(invite.campaignId, campaign ? [campaign] : []);
   // Retry lives in the report panel, next to the reason it failed or is stuck.
 
   async function run(kind: 'resend' | 'revoke') {
@@ -99,14 +102,19 @@ export function CandidateHeader({ data, stage, name, onChanged }: { data: Candid
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {invite.status === 'completed' && <DecisionControls invite={invite} name={name} onChanged={onChanged} />}
-          {!closed && invite.candidateEmail && (
+          {invite.status === 'completed' &&
+            (canEdit ? (
+              <DecisionControls invite={invite} name={name} onChanged={onChanged} />
+            ) : (
+              invite.decision && <DecisionBadge decision={invite.decision} decidedAt={invite.decidedAt} withDate />
+            ))}
+          {canEdit && !closed && invite.candidateEmail && (
             <Button size="sm" variant="outline" className={PRESS} onClick={() => run('resend')} disabled={busy !== null || resendWait > 0}>
               {busy === 'resend' ? <Loader2 className="animate-spin" aria-hidden /> : <Mail aria-hidden />}
               {resendWait > 0 ? `Resend in ${formatCountdown(resendWait)}` : 'Resend invite'}
             </Button>
           )}
-          {canRevoke && (
+          {canEdit && canRevoke && (
             <Dialog open={revokeOpen} onOpenChange={setRevokeOpen}>
               <DialogTrigger asChild>
                 <Button size="sm" variant="outline" className={cn(PRESS, 'text-danger hover:text-danger')} disabled={busy !== null}>

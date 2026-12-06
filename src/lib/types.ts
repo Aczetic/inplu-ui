@@ -17,7 +17,7 @@ export type InviteRow = {
   id: string;
   code: string;
   candidateEmail: string;
-  candidateName?: string; // UI-only for now: the backend stores the email; names come with the invite upload later
+  candidateName: string | null; // the candidate's name (eval-backend docs/ACCOUNTS.md "Round 2"); null until given
   role: string;
   status: InviteStatus;
   createdAt: string;
@@ -75,7 +75,7 @@ export type EventKind =
 // campaign's careers-page link.
 export type ActivityEvent = { id: string; at: string; kind: EventKind; detail: Record<string, unknown> };
 // GET /admin/events (newest first)
-export type FeedEvent = ActivityEvent & { invite: { id: string; candidateEmail: string; role: string } };
+export type FeedEvent = ActivityEvent & { invite: { id: string; candidateEmail: string; candidateName: string | null; role: string } };
 
 export type Stats = {
   prompts: number;
@@ -160,10 +160,18 @@ export type PublicCampaign = { role: string; company: string | null; candidateTe
 // Neither: a new invite was created and its code is on its way.
 export type ApplyResult = { ok: true; alreadyInvited: boolean; alreadyUsed: boolean; retryAfterSeconds?: number };
 
+// GET /v0/invites/:code (public; through /api/invite with live data), as the downloads page gets it: only
+// what it needs to decide whether to ask the candidate's name first. candidateName is null until given.
+export type PublicInvite = { role: string | null; candidateName: string | null; status: InviteStatus };
+
 // A campaign: one job opening, with its own careers-page link and the rubric dimensions it is scored on.
-// The account that created it is its owner; people it is shared with see it as viewers.
+// The account that created it is its owner; people it is shared with get the role chosen when sharing
+// (eval-backend docs/ACCOUNTS.md "Team roles"; what each role may do: src/lib/account.ts).
+// The API says open | closed; the web app shows a closed campaign as "Expired".
 export type CampaignStatus = 'open' | 'closed';
-export type CampaignAccess = 'owner' | 'viewer'; // owners can share and close or reopen; viewers only look
+export type CampaignAccess = 'owner' | 'admin' | 'editor' | 'viewer';
+// The roles a campaign can be shared with (POST /admin/campaigns/:id/share); there is one owner, the creator.
+export type ShareRole = Exclude<CampaignAccess, 'owner'>;
 export type Campaign = {
   id: string;
   name: string; // e.g. "Senior Backend Engineer, Q1"
@@ -174,7 +182,8 @@ export type Campaign = {
   createdAt: string;
   lockedAt: string | null; // first submission; the dimensions can't change after it
   link: string; // careers-page link, relative: /start?c=<id>
-  counts: { applied: number; submitted: number; reportsReady: number; flagged: number };
+  // processing: reports queued or running
+  counts: { applied: number; processing: number; submitted: number; reportsReady: number; flagged: number };
   access: CampaignAccess; // the signed-in account's part in it
 };
 

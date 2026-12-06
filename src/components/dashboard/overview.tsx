@@ -10,7 +10,8 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { inviteStage, isFlagged, plural, STAGE_FILTERS, type Stage, type StageKey } from '@/lib/stage';
 import type { FeedEvent, InviteRow } from '@/lib/types';
 import { describeEvent, timeAgo } from '@/lib/wording';
-import { CountUp, FadeIn, HoverLift, StaggerItem, StaggerList } from './motion';
+import { KpiCard } from './kpi-card';
+import { FadeIn, StaggerItem, StaggerList } from './motion';
 import { EmptyState, PageHeader, Panel } from './page-header';
 import { displayName, HygieneBadge, isStuck, IsolationBadge, Score, StatusBadge, TONE_DOT } from './status';
 import { useInvites, useRecentEvents } from './use-data';
@@ -84,22 +85,22 @@ export function Overview() {
       />
 
       <StaggerList as="div" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi loading={loading} icon={<Mail />} label="Invited" value={data.total} sub={data.newThisWeek ? `+${data.newThisWeek} this week` : 'None this week'} />
-        <Kpi
+        <KpiCard loading={loading} icon={<Mail />} label="Invited" value={data.total} sub={data.newThisWeek ? `+${data.newThisWeek} this week` : 'None this week'} />
+        <KpiCard
           loading={loading}
           icon={<Hourglass />}
           label="In progress"
           value={data.inProgress}
           sub={data.analysing ? `${data.analysing} being analysed` : `${data.notStarted} not started`}
         />
-        <Kpi
+        <KpiCard
           loading={loading}
           icon={<CircleCheck />}
           label="Reports ready"
           value={data.ready}
           sub={data.avgScore != null ? `Average score ${data.avgScore.toFixed(1)} across all campaigns` : 'No reports yet'}
         />
-        <Kpi
+        <KpiCard
           loading={loading}
           icon={<AlertTriangle />}
           label="Needs attention"
@@ -132,34 +133,6 @@ export function Overview() {
         </>
       )}
     </FadeIn>
-  );
-}
-
-/* ---------- KPI card ---------- */
-
-function Kpi({ label, value, sub, icon, loading, tone }: { label: string; value: number; sub: string; icon: React.ReactNode; loading: boolean; tone?: 'red' }) {
-  return (
-    <StaggerItem as="div">
-      <HoverLift className="h-full rounded-xl border bg-card p-4 transition-shadow hover:shadow-sm">
-        <div className="flex items-center justify-between text-muted-foreground">
-          <span className="text-xs font-medium">{label}</span>
-          <span className={cn('[&_svg]:size-3.5', tone === 'red' && value > 0 && 'text-danger')}>{icon}</span>
-        </div>
-        {loading ? (
-          <>
-            <Skeleton className="mt-3 h-7 w-12" />
-            <Skeleton className="mt-2 h-3 w-24" />
-          </>
-        ) : (
-          <>
-            <div className="mt-2 text-2xl font-semibold tracking-tight tabular-nums">
-              <CountUp value={value} />
-            </div>
-            <p className="mt-1 text-xs text-pretty text-muted-foreground tabular-nums">{sub}</p>
-          </>
-        )}
-      </HoverLift>
-    </StaggerItem>
   );
 }
 
@@ -350,7 +323,7 @@ function RecentActivity({ loading, events, className }: { loading: boolean; even
                 <span className={cn('mt-1.5 size-1.5 shrink-0 rounded-full', words.problem ? 'bg-danger' : 'bg-muted-foreground/50')} aria-hidden />
                 <div className="min-w-0 flex-1">
                   <Link href={`/dashboard/candidates/${e.invite.id}`} className="block truncate text-xs text-muted-foreground hover:text-foreground">
-                    {e.invite.candidateEmail}
+                    {displayName(e.invite)}
                   </Link>
                   <p className={cn('text-sm', words.problem && 'text-danger')}>
                     {words.problem && <span className="sr-only">Problem: </span>}

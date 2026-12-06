@@ -13,6 +13,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { EmptyState } from '@/components/dashboard/page-header';
 import { displayName } from '@/components/dashboard/status';
 import { invalidate } from '@/components/dashboard/use-data';
+import { canEditInvite } from '@/lib/account';
 import { api } from '@/lib/api';
 import { inviteStage } from '@/lib/stage';
 import { CandidateHeader } from './candidate-header';
@@ -113,7 +114,14 @@ function Loaded({ data, onChanged }: { data: CandidateData; onChanged: () => voi
           {TABS.map((t) => (
             <TabsContent key={t} value={t}>
               <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease: 'easeOut' }}>
-                {t === 'report' && <ReportTab report={report} stage={stage} inviteId={invite.id} dimensions={campaign?.dimensions} onChanged={onChanged} />}
+                {t === 'report' && <ReportTab
+                    report={report}
+                    stage={stage}
+                    inviteId={invite.id}
+                    dimensions={campaign?.dimensions}
+                    canRetry={canEditInvite(invite.campaignId, campaign ? [campaign] : [])}
+                    onChanged={onChanged}
+                  />}
                 {t === 'security' && <SecurityTab report={done} sessions={invite.sessions} />}
                 {t === 'sessions' && <SessionsTab sessions={invite.sessions} report={done} />}
               </motion.div>

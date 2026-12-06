@@ -14,7 +14,7 @@ import type { FeedEvent } from '@/lib/types';
 import { describeEvent, formatDateTime, timeAgo } from '@/lib/wording';
 import { FadeIn } from './motion';
 import { EmptyState, PageHeader } from './page-header';
-import { initials } from './status';
+import { displayName, initials } from './status';
 
 const PAGE = 25;
 const REFRESH_MS = 15_000;
@@ -194,7 +194,7 @@ export function ActivityFeed() {
 
 function FeedItem({ event: e, isNew }: { event: FeedEvent; isNew: boolean }) {
   const words = describeEvent(e);
-  const name = e.invite.candidateEmail.split('@')[0];
+  const name = displayName(e.invite);
   return (
     <motion.li
       layout="position"
@@ -218,7 +218,7 @@ function FeedItem({ event: e, isNew }: { event: FeedEvent; isNew: boolean }) {
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-baseline gap-x-2">
-            <span className="truncate text-sm font-medium group-hover:underline">{e.invite.candidateEmail}</span>
+            <span className="truncate text-sm font-medium group-hover:underline">{name}</span>
             <span className="truncate text-xs text-muted-foreground">{e.invite.role}</span>
           </span>
           <span className={cn('block text-sm', words.problem ? 'text-danger' : 'text-foreground/85')}>

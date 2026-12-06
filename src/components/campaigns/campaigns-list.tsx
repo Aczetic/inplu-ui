@@ -10,7 +10,7 @@ import { EmptyState, PageHeader, Panel } from '@/components/dashboard/page-heade
 import { useCampaigns } from '@/components/dashboard/use-data';
 import { plural } from '@/lib/stage';
 import { formatDate } from '@/lib/wording';
-import { CampaignCounts, CampaignStatusBadge, dimensionsLabel, SHARED_WITH_YOU } from './campaign-parts';
+import { CampaignCounts, CampaignStatusBadge, dimensionsLabel, sharedWithYou } from './campaign-parts';
 
 export function CampaignsList() {
   const { campaigns, loading, error } = useCampaigns();
@@ -81,7 +81,7 @@ export function CampaignsList() {
                   <CampaignCounts counts={c.counts} />
                   <p className="mt-auto text-xs text-muted-foreground">
                     Created {formatDate(c.createdAt)}
-                    {c.access === 'viewer' && ` · ${SHARED_WITH_YOU}`}
+                    {c.access !== 'owner' && ` · ${sharedWithYou(c.access)}`}
                   </p>
                 </Link>
               </HoverLift>

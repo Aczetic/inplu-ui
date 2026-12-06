@@ -1,4 +1,7 @@
 // Turns pasted text or a CSV file into a list of candidates to invite. Runs in the browser only.
+// Names are optional; when given they're sent as candidateName (eval-backend docs/ACCOUNTS.md "Round 2").
+
+import { checkPersonName } from '@/lib/account';
 
 export type Entry = { email: string; name?: string };
 
@@ -6,7 +9,8 @@ export const EMAIL_RE = /^[^\s@<>",;]+@[^\s@<>",;]+\.[^\s@<>",;]+$/;
 
 const clean = (s: string) => s.trim().replace(/^["'<(]+|[">)'.]+$/g, '').trim();
 
-// Accepts commas, semicolons, spaces or new lines between addresses, and "Jane Doe <jane@x.com>".
+// One candidate per line (or between commas or semicolons): "Jane Doe <jane@x.com>", "Jane Doe jane@x.com" or
+// just "jane@x.com". Several bare addresses on one line, separated by spaces, work too.
 export function parseText(text: string): Entry[] {
   const out: Entry[] = [];
   for (const chunk of text.split(/[\n,;]+/)) {
@@ -18,10 +22,15 @@ export function parseText(text: string): Entry[] {
       out.push({ email: clean(angle[2]).toLowerCase(), name: name || undefined });
       continue;
     }
-    for (const token of part.split(/\s+/)) {
-      const email = clean(token);
-      if (email) out.push({ email: email.toLowerCase() });
+    const tokens = part.split(/\s+/).map(clean).filter(Boolean);
+    const addresses = tokens.filter((t) => t.includes('@'));
+    // One address and some words: the words are the name.
+    if (addresses.length === 1 && tokens.length > 1) {
+      const name = tokens.filter((t) => !t.includes('@')).join(' ');
+      out.push({ email: addresses[0].toLowerCase(), name });
+      continue;
     }
+    for (const token of tokens) out.push({ email: token.toLowerCase() });
   }
   return out;
 }
@@ -98,13 +107,15 @@ export function parseCsv(text: string): { entries: Entry[]; emailColumn: string 
   return { entries, emailColumn: hasHeader ? header[emailCol] : `column ${emailCol + 1}`, nameColumn };
 }
 
-export type Checked = Entry & { state: 'ok' | 'invalid' | 'duplicate' | 'invited' };
+export type Checked = Entry & { state: 'ok' | 'invalid' | 'badName' | 'duplicate' | 'invited' };
 
-// Marks invalid addresses, repeats within the list, and people who already have an open invite.
+// Marks invalid addresses, names the backend wouldn't accept (src/lib/account.ts), repeats within the list,
+// and people who already have an open invite.
 export function checkEntries(entries: Entry[], openInviteEmails: Set<string>): Checked[] {
   const seen = new Set<string>();
   return entries.map((e) => {
     if (!EMAIL_RE.test(e.email)) return { ...e, state: 'invalid' };
+    if (e.name && checkPersonName(e.name)) return { ...e, state: 'badName' };
     if (seen.has(e.email)) return { ...e, state: 'duplicate' };
     seen.add(e.email);
     if (openInviteEmails.has(e.email)) return { ...e, state: 'invited' };

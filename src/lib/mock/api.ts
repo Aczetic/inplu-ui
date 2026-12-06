@@ -3,7 +3,7 @@
 // retries, campaigns, shares, decisions, settings) last until the module reloads. There is no sign-in with the mock: every
 // call acts for one demo account (ME in ./data.ts).
 
-import { checkAccountUpdate, cleanRoles } from '../account';
+import { canAdminCampaign, canEditCampaign, checkAccountUpdate, checkInvitees, checkPersonName, cleanInvitees, cleanRoles } from '../account';
 import { chosenDimensions, MIN_CAMPAIGN_DIMENSIONS, overallScore } from '../rubric';
 import { canRetryReport, isFlagged, resendWaitSeconds } from '../stage';
 import { resendWaitText } from '../wording';
@@ -22,7 +22,9 @@ import type {
   InviteRow,
   NewCampaign,
   PublicCampaign,
+  PublicInvite,
   ReportRow,
+  ShareRole,
   User,
 } from '../types';
 import { CAMPAIGNS, INVITES, LOADED_AT, ME, MOCK_IDS, findCampaign, findInvite, findInviteByCode, makeInvite, pushEvent, type MockCampaign, type MockInvite } from './data';
@@ -241,7 +243,7 @@ export async function listEvents({ limit = 50, beforeId }: { limit?: number; bef
   await delay();
   tick();
   const all: FeedEvent[] = INVITES.flatMap((inv) =>
-    inv.events.map((e) => ({ ...(e as ActivityEvent), invite: { id: inv.id, candidateEmail: inv.candidateEmail, role: inv.role } })),
+    inv.events.map((e) => ({ ...(e as ActivityEvent), invite: { id: inv.id, candidateEmail: inv.candidateEmail, candidateName: inv.candidateName, role: inv.role } })),
   );
   return clone(
     all
@@ -277,15 +279,6 @@ function newId() {
   });
 }
 
-// "jane.doe@example.com" -> "Jane Doe"
-const nameFromEmail = (email: string) =>
-  email
-    .split('@')[0]
-    .split(/[._-]+/)
-    .filter(Boolean)
-    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(' ');
-
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // When each invite's email was last "sent" (the mock sends nothing), for the 2-minute resend wait.
@@ -293,13 +286,13 @@ const lastEmailedAt = new Map<string, string>();
 
 // A new pending invite with a fresh code, at the front of the list. Shared by the dashboard and the
 // careers-page link.
-function addInvite(fields: { email: string; role: string; campaignId?: string; createdVia?: Record<string, unknown> }): MockInvite {
+function addInvite(fields: { email: string; name?: string; role: string; campaignId?: string; createdVia?: Record<string, unknown> }): MockInvite {
   const now = nowIso();
   const inv = makeInvite({
     id: newId(),
     code: newInviteCode(),
     candidateEmail: fields.email,
-    candidateName: nameFromEmail(fields.email),
+    candidateName: fields.name || null,
     role: fields.role,
     status: 'pending',
     createdAt: now,
@@ -312,23 +305,30 @@ function addInvite(fields: { email: string; role: string; campaignId?: string; c
   return inv;
 }
 
-// POST /admin/invites, once per email. 400 for an invalid email or a missing role; 404 for an unknown
-// campaign, 409 for a closed one.
-export async function createInvites(input: { emails: string[]; role: string; campaignId?: string }): Promise<CreatedInvite[]> {
+// Editors and above may change a campaign's invites (create, revoke, resend, retry, decide); 403 otherwise.
+// Invites outside a campaign belong to the demo account.
+function requireEditor(campaignId: string | undefined) {
+  const campaign = campaignId ? findCampaign(campaignId) : undefined;
+  if (campaign && !canEditCampaign(campaign.access)) throw new ApiError(403, 'Your role in this campaign doesn’t allow that. Ask its owner or an admin.');
+}
+
+// POST /admin/invites, once per candidate (with candidateName when given). 400 for an invalid email or name
+// or a missing role; 404 for an unknown campaign, 409 for a closed one, 403 for a viewer.
+export async function createInvites(input: { invitees: { email: string; name?: string }[]; role: string; campaignId?: string }): Promise<CreatedInvite[]> {
   await delay();
   tick();
   const role = input.role.trim();
-  const emails = [...new Set(input.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+  const invitees = cleanInvitees(input.invitees);
   if (!role) throw new ApiError(400, 'Enter the role.');
-  if (emails.length === 0) throw new ApiError(400, 'Enter at least one email address.');
-  const bad = emails.find((e) => !EMAIL_PATTERN.test(e));
-  if (bad) throw new ApiError(400, `${bad} isn't a valid email address.`);
+  const problem = checkInvitees(invitees);
+  if (problem) throw new ApiError(400, problem);
   const campaign = input.campaignId ? findCampaign(input.campaignId) : undefined;
   if (input.campaignId && !campaign) throw new ApiError(404, 'That campaign wasn’t found.');
-  if (campaign?.status === 'closed') throw new ApiError(409, 'That campaign is closed. Reopen it to invite candidates.');
+  requireEditor(input.campaignId);
+  if (campaign?.status === 'closed') throw new ApiError(409, 'That campaign has expired. Reopen it to invite candidates.');
 
   // Every invite here has an address, so the backend would email them all (the mock sends nothing).
-  const created = emails.map((email) => addInvite({ email, role, campaignId: input.campaignId }));
+  const created = invitees.map(({ email, name }) => addInvite({ email, name, role, campaignId: input.campaignId }));
   return clone(created.map((inv) => ({ ...toRow(inv), emailed: Boolean(inv.candidateEmail) })));
 }
 
@@ -338,6 +338,7 @@ export async function revokeInvite(id: string): Promise<{ ok: true; status: 'rev
   tick();
   const inv = findInvite(id);
   if (!inv) throw new ApiError(404, 'No candidate with this id.');
+  requireEditor(inv.campaignId);
   if (inv.status === 'completed') throw new ApiError(409, "Submitted sessions can't be revoked.");
   if (inv.status !== 'revoked' || !inv.revokedAt) {
     inv.status = 'revoked';
@@ -353,6 +354,7 @@ export async function retryReport(inviteId: string): Promise<{ ok: true; status:
   tick();
   const inv = findInvite(inviteId);
   if (!inv?.reportRow) throw new ApiError(404, 'There is no report for this candidate yet.');
+  requireEditor(inv.campaignId);
   if (!canRetryReport(inv.reportRow)) throw new ApiError(409, "This evaluation can't be restarted right now.");
   const now = nowIso();
   inv.reportRow = { ...inv.reportRow, status: 'queued', report: null, error: null, model: null, updatedAt: now };
@@ -368,6 +370,7 @@ export async function decideInvite(id: string, decision: Decision): Promise<Deci
   tick();
   const inv = findInvite(id);
   if (!inv) throw new ApiError(404, 'No candidate with this id.');
+  requireEditor(inv.campaignId);
   if (inv.decision) throw new ApiError(409, 'A decision was already made for this candidate.');
   if (inv.status !== 'completed') throw new ApiError(409, 'A decision can be made once the candidate has submitted.');
   const now = nowIso();
@@ -402,6 +405,7 @@ export async function resendInvite(id: string): Promise<{ ok: true }> {
   tick();
   const inv = findInvite(id);
   if (!inv) throw new ApiError(404, 'No candidate with this id.');
+  requireEditor(inv.campaignId);
   const closed: Record<string, string> = {
     completed: 'This candidate has already submitted.',
     revoked: 'This invite was revoked.',
@@ -433,12 +437,15 @@ export async function getPublicCampaign(id: string): Promise<PublicCampaign | nu
 // POST /v0/campaigns/:id/apply, as the backend decides it from the latest invite for that email in the
 // campaign: none → a new invite (event invite_created { via: 'apply' }); open → alreadyInvited, the same code
 // "re-sent" (invite_resent { via: 'apply' }) unless within the 2-minute wait (retryAfterSeconds);
-// completed, expired or revoked → alreadyUsed, nothing sent. 400 bad email, 404 unknown campaign, 409 closed.
-// The mock sends no email and has no rate limits.
-export async function applyToCampaign(id: string, email: string): Promise<ApplyResult> {
+// completed, expired or revoked → alreadyUsed, nothing sent. An existing invite keeps its name unless it had
+// none. 400 bad name or email, 404 unknown campaign, 409 closed. The mock sends no email and has no rate limits.
+export async function applyToCampaign(id: string, candidate: { name: string; email: string }): Promise<ApplyResult> {
   await delay();
   tick();
-  const address = email.trim().toLowerCase();
+  const name = candidate.name.trim();
+  const address = candidate.email.trim().toLowerCase();
+  const nameProblem = checkPersonName(name);
+  if (nameProblem) throw new ApiError(400, nameProblem);
   if (!EMAIL_PATTERN.test(address)) throw new ApiError(400, 'Enter a valid email address.');
   const c = findCampaign(id);
   if (!c) throw new ApiError(404, 'No campaign with this id.');
@@ -446,9 +453,10 @@ export async function applyToCampaign(id: string, email: string): Promise<ApplyR
   // New invites go to the front of INVITES, so find() gives the latest one.
   const latest = INVITES.find((inv) => inv.campaignId === c.id && inv.candidateEmail?.toLowerCase() === address);
   if (!latest) {
-    addInvite({ email: address, role: c.role, campaignId: c.id, createdVia: { via: 'apply' } });
+    addInvite({ email: address, name, role: c.role, campaignId: c.id, createdVia: { via: 'apply' } });
     return { ok: true, alreadyInvited: false, alreadyUsed: false };
   }
+  if (!latest.candidateName) latest.candidateName = name;
   const open = (latest.status === 'pending' || latest.status === 'accepted') && Date.parse(latest.expiresAt) > Date.now();
   if (!open) return { ok: true, alreadyInvited: false, alreadyUsed: true };
   const wait = resendWaitSeconds(lastEmailedAt.get(latest.id) ?? null);
@@ -457,6 +465,33 @@ export async function applyToCampaign(id: string, email: string): Promise<ApplyR
   lastEmailedAt.set(latest.id, now);
   pushEvent(latest, 'invite_resent', { via: 'apply' }, now);
   return { ok: true, alreadyInvited: true, alreadyUsed: false };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The downloads page (/start/claude-code?code=), public
+// ---------------------------------------------------------------------------------------------
+
+// GET /v0/invites/:code: the role, the name (null until given) and the status. null for an unknown code.
+export async function getPublicInvite(code: string): Promise<PublicInvite | null> {
+  await delay();
+  tick();
+  const inv = findInviteByCode(code.trim().toUpperCase());
+  if (!inv) return null;
+  return { role: inv.role || null, candidateName: inv.candidateName, status: inv.status };
+}
+
+// POST /v0/invites/:code/name: sets the name, or changes it, while the invite is open. 400 bad name, 404 unknown
+// code, 409 completed, expired or revoked.
+export async function setCandidateName(code: string, name: string): Promise<{ ok: true }> {
+  await delay();
+  tick();
+  const problem = checkPersonName(name);
+  if (problem) throw new ApiError(400, problem);
+  const inv = findInviteByCode(code.trim().toUpperCase());
+  if (!inv) throw new ApiError(404, 'No invite with this code.');
+  if (inv.status === 'completed' || inv.status === 'expired' || inv.status === 'revoked') throw new ApiError(409, 'This invite is closed.');
+  inv.candidateName = name.trim();
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -496,6 +531,7 @@ function toCampaign(c: MockCampaign): Campaign {
     lockedAt: firstSubmission ?? null,
     counts: {
       applied: rows.length,
+      processing: rows.filter((r) => r.report?.status === 'queued' || r.report?.status === 'running').length,
       submitted: submitted.length,
       reportsReady: rows.filter((r) => r.report?.status === 'done').length,
       flagged: rows.filter(isFlagged).length,
@@ -534,26 +570,27 @@ export async function createCampaign(input: NewCampaign): Promise<Campaign> {
   return clone(toCampaign(campaign));
 }
 
-// POST /admin/campaigns/:id/status. Closing keeps the candidates and reports; 404 for an unknown id,
-// 403 for a viewer.
+// POST /admin/campaigns/:id/status. Closing ("Expired" in the app) keeps the candidates and reports; 404 for an
+// unknown id, 403 below admin.
 export async function setCampaignStatus(id: string, status: CampaignStatus): Promise<Campaign> {
   await delay();
   tick();
   const c = findCampaign(id);
   if (!c) throw new ApiError(404, 'No campaign with this id.');
-  if (c.access !== 'owner') throw new ApiError(403, 'Only the campaign’s owner can open or close it.');
+  if (!canAdminCampaign(c.access)) throw new ApiError(403, 'Only the campaign’s owner or an admin can expire or reopen it.');
   c.status = status;
   return clone(toCampaign(c));
 }
 
-// POST /admin/campaigns/:id/share. The backend emails a share link; the mock sends nothing.
-// 400 for an invalid email, 404 for an unknown id, 403 for a viewer.
-export async function shareCampaign(id: string, email: string): Promise<{ ok: true }> {
+// POST /admin/campaigns/:id/share { email, role }. The backend emails a share link; the mock sends nothing.
+// 400 for an invalid email or role, 404 for an unknown id, 403 below admin.
+export async function shareCampaign(id: string, email: string, role: ShareRole): Promise<{ ok: true }> {
   await delay();
   const c = findCampaign(id);
   if (!c) throw new ApiError(404, 'No campaign with this id.');
-  if (c.access !== 'owner') throw new ApiError(403, 'Only the campaign’s owner can share it.');
+  if (!canAdminCampaign(c.access)) throw new ApiError(403, 'Only the campaign’s owner or an admin can invite team members.');
   if (!EMAIL_PATTERN.test(email.trim())) throw new ApiError(400, 'Enter a valid email address.');
+  if (!['viewer', 'editor', 'admin'].includes(role)) throw new ApiError(400, 'Choose Viewer, Editor or Admin.');
   return { ok: true };
 }
 
@@ -561,7 +598,7 @@ export async function shareCampaign(id: string, email: string): Promise<{ ok: tr
 // the demo account, so the /share/accept page can be tried.
 export async function acceptShare(token: string): Promise<{ campaignId: string }> {
   await delay();
-  const shared = CAMPAIGNS.find((c) => c.access === 'viewer') ?? CAMPAIGNS[0];
+  const shared = CAMPAIGNS.find((c) => c.access !== 'owner') ?? CAMPAIGNS[0];
   if (!token.trim() || !shared) throw new ApiError(400, 'This share link isn’t valid.');
   return { campaignId: shared.id };
 }

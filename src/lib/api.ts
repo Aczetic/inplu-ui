@@ -21,7 +21,9 @@ import type {
   InviteRow,
   NewCampaign,
   PublicCampaign,
+  PublicInvite,
   ReportRow,
+  ShareRole,
   User,
 } from './types';
 
@@ -38,9 +40,10 @@ export const api = {
   listEvents: (opts: { limit?: number; beforeId?: string } = {}): Promise<FeedEvent[]> => source.listEvents(opts),
   // GET /admin/reports/:inviteId (null before the candidate submits)
   getReport: (inviteId: string): Promise<ReportRow | null> => source.getReport(inviteId),
-  // POST /admin/invites, once per email, optionally in a campaign. The backend emails each candidate their
-  // code; `emailed` says whether it did.
-  createInvites: (input: { emails: string[]; role: string; campaignId?: string }): Promise<CreatedInvite[]> => source.createInvites(input),
+  // POST /admin/invites, once per candidate (email, and the name when given), optionally in a campaign. The
+  // backend emails each candidate their code; `emailed` says whether it did.
+  createInvites: (input: { invitees: { email: string; name?: string }[]; role: string; campaignId?: string }): Promise<CreatedInvite[]> =>
+    source.createInvites(input),
   // POST /admin/invites/:id/revoke
   revokeInvite: (id: string): Promise<{ ok: true; status: 'revoked'; revokedAt: string }> => source.revokeInvite(id),
   // POST /admin/reports/:inviteId/retry
@@ -64,9 +67,18 @@ export const api = {
   // handlers (/api/campaign, /api/apply), which call the backend from the server.
   // GET /v0/campaigns/:id: the role, company and text to show; null for an unknown or malformed id.
   getPublicCampaign: (id: string): Promise<PublicCampaign | null> => source.getPublicCampaign(id),
-  // POST /v0/campaigns/:id/apply: the backend emails the candidate an invite code, or says the email already
-  // has one (ApplyResult). Errors carry the status: 400 bad email, 404 unknown campaign, 409 closed, 429 too many tries.
-  applyToCampaign: (id: string, email: string): Promise<ApplyResult> => source.applyToCampaign(id, email),
+  // POST /v0/campaigns/:id/apply { name, email }: the backend emails the candidate an invite code, or says the
+  // email already has one (ApplyResult). Errors carry the status: 400 bad name or email, 404 unknown campaign,
+  // 409 closed, 429 too many tries.
+  applyToCampaign: (id: string, candidate: { name: string; email: string }): Promise<ApplyResult> => source.applyToCampaign(id, candidate),
+
+  // The downloads page (/start/claude-code?code=), public. With live data both go through our route handlers
+  // (/api/invite, /api/invite/name).
+  // GET /v0/invites/:code: the role, name (null until given) and status; null for an unknown code.
+  getPublicInvite: (code: string): Promise<PublicInvite | null> => source.getPublicInvite(code),
+  // POST /v0/invites/:code/name { name }: sets the candidate's name. 400 bad name, 404 unknown code,
+  // 409 the invite is completed, expired or revoked, 429 too many tries.
+  setCandidateName: (code: string, name: string): Promise<{ ok: true }> => source.setCandidateName(code, name),
 
   // Campaigns (eval-backend docs/ACCOUNTS.md): the account's own and those shared with it.
   // GET /admin/campaigns
@@ -75,10 +87,12 @@ export const api = {
   getCampaign: (id: string): Promise<Campaign | null> => source.getCampaign(id),
   // POST /admin/campaigns: at least MIN_CAMPAIGN_DIMENSIONS (rubric.ts), a name and a role (400 otherwise)
   createCampaign: (input: NewCampaign): Promise<Campaign> => source.createCampaign(input),
-  // POST /admin/campaigns/:id/status (owner only): open or close; closed campaigns keep their candidates and reports
+  // POST /admin/campaigns/:id/status (owner or admin): open or close (shown as "Expired"); closed campaigns keep
+  // their candidates and reports
   setCampaignStatus: (id: string, status: CampaignStatus): Promise<Campaign> => source.setCampaignStatus(id, status),
-  // POST /admin/campaigns/:id/share (owner only): emails a share link to a colleague
-  shareCampaign: (id: string, email: string): Promise<{ ok: true }> => source.shareCampaign(id, email),
+  // POST /admin/campaigns/:id/share { email, role } (owner or admin): emails a share link to a teammate, who
+  // joins with that role once they accept
+  shareCampaign: (id: string, email: string, role: ShareRole): Promise<{ ok: true }> => source.shareCampaign(id, email, role),
   // POST /admin/shares/accept: the share link's token adds the campaign to the account
   acceptShare: (token: string): Promise<{ campaignId: string }> => source.acceptShare(token),
 };

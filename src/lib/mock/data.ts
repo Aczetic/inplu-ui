@@ -33,7 +33,7 @@ export type MockInvite = {
   id: string;
   code: string;
   candidateEmail: string;
-  candidateName: string;
+  candidateName: string | null; // null until the candidate gives it (Henrik, below)
   role: string;
   status: 'pending' | 'accepted' | 'completed' | 'expired' | 'revoked';
   createdAt: string;
@@ -137,8 +137,8 @@ const openRow = (status: 'queued' | 'running' | 'failed', minutes: number, error
 
 // ---------------------------------------------------------------------------------------------
 // The signed-in account (GET /admin/me) and its campaigns. The link, lock time and counts are worked out
-// from the invites (see toCampaign in api.ts). One campaign was shared with this account by someone
-// else, so the demo shows both what owners and what viewers see.
+// from the invites (see toCampaign in api.ts). Two campaigns were shared with this account by someone else,
+// one as a viewer and one as an editor, so the demo shows what each role sees.
 // ---------------------------------------------------------------------------------------------
 
 export const ME: User = {
@@ -183,7 +183,7 @@ export const CAMPAIGNS: MockCampaign[] = [
     dimensions: ALL_DIMENSIONS,
     status: 'open',
     createdAt: ago(20500),
-    access: 'owner',
+    access: 'viewer', // shared with this account as a viewer: it can only look
   },
   {
     id: CAMPAIGN_ID.platform,
@@ -193,7 +193,7 @@ export const CAMPAIGNS: MockCampaign[] = [
     dimensions: ['rootCauseReasoning', 'criticalReview', 'verification', 'scopeControl', 'direction'],
     status: 'open',
     createdAt: ago(22000),
-    access: 'viewer', // shared with this account by its owner
+    access: 'editor', // shared with this account as an editor: it can invite and decide, not expire or share
   },
   {
     id: CAMPAIGN_ID.data,
@@ -615,7 +615,8 @@ function buildInvites(): MockInvite[] {
   return [
     // Invited: nothing has happened yet.
     makeInvite({
-      id: ID.henrik, code: 'INV-5RTB-3MKD', candidateEmail: 'henrik.dahl@example.com', candidateName: 'Henrik Dahl',
+      // No name yet: the downloads page (/start/claude-code?code=INV-5RTB-3MKD) asks for it first.
+      id: ID.henrik, code: 'INV-5RTB-3MKD', candidateEmail: 'henrik.dahl@example.com', candidateName: null,
       role: 'Backend Engineer', campaignId: CAMPAIGN_ID.backend, status: 'pending', createdAt: ago(90),
       events: [ev(90, 'invite_created', { role: 'Backend Engineer' })],
     }),

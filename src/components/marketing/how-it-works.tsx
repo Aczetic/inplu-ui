@@ -43,7 +43,7 @@ function useDesktop() {
 const STEPS = [
   {
     title: 'Candidates apply from your careers page',
-    body: 'Add our link or button to any opening on your careers page. Candidates who click it land on a page in your company’s name, enter their email and receive a personal invite code.',
+    body: 'Add our link or button to any opening on your careers page. Candidates who click it land on a page in your company’s name, enter their name and email and receive a personal invite code.',
     Scene: ApplyScene,
   },
   {

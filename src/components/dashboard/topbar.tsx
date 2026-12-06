@@ -253,7 +253,7 @@ function Notifications() {
               <Link href={`/dashboard/candidates/${e.invite.id}`}>
                 <span className={cn('mt-1.5 size-1.5 shrink-0 rounded-full', words.problem ? 'bg-danger' : Date.parse(e.at) > seen ? 'bg-info' : 'bg-transparent')} aria-hidden />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs text-muted-foreground">{e.invite.candidateEmail}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{displayName(e.invite)}</span>
                   <span className={cn('block text-sm', words.problem && 'text-danger')}>{words.text}</span>
                 </span>
                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{timeAgo(e.at)}</span>

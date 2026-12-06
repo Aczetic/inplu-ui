@@ -10,7 +10,7 @@
 import { Lock, RotateCw, SearchX } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { ApplyForm, Sent, TOO_MANY } from '@/components/marketing/apply-form';
+import { ApplyForm, Sent, TOO_MANY, type Applicant } from '@/components/marketing/apply-form';
 import { PlatformPicker } from '@/components/marketing/platform-picker';
 import { Reveal } from '@/components/marketing/reveal';
 import { Button } from '@/components/ui/button';
@@ -97,7 +97,7 @@ export function CampaignStart({ campaignId }: { campaignId: string }) {
 
 function Opening({ campaignId, campaign, onGone, onClosed }: { campaignId: string; campaign: PublicCampaign; onGone: () => void; onClosed: () => void }) {
   const [sent, setSent] = useState<{ email: string; again: boolean } | null>(null);
-  const [lastEmail, setLastEmail] = useState('');
+  const [last, setLast] = useState<Applicant>({ name: '', email: '' }); // kept for "Use a different email"
   const heading = campaign.company ? `${campaign.role} at ${campaign.company}` : campaign.role;
 
   return (
@@ -137,10 +137,10 @@ function Opening({ campaignId, campaign, onGone, onClosed }: { campaignId: strin
           <Reveal>
             <ApplyForm
               campaignId={campaignId}
-              initial={lastEmail}
-              onSent={(email, again) => {
-                setLastEmail(email);
-                setSent({ email, again });
+              initial={last}
+              onSent={(applicant, again) => {
+                setLast(applicant);
+                setSent({ email: applicant.email, again });
               }}
               onGone={onGone}
               onClosed={onClosed}

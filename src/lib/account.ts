@@ -3,7 +3,7 @@
 // plain message instead of the backend's generic 400.
 
 import { EMAIL_PATTERN } from './auth';
-import type { AccountUpdate } from './types';
+import type { AccountUpdate, Campaign, CampaignAccess, ShareRole } from './types';
 
 export const NAME_MAX = 100; // name and company, like sign-up
 export const WEBSITE_MAX = 200;
@@ -20,6 +20,40 @@ function plainText(value: string, what: string): string | null {
   if (!text) return `Enter ${what}.`;
   if (text.length > NAME_MAX) return `Keep ${what} under ${NAME_MAX} characters.`;
   if (NOT_PLAIN.test(text)) return `${what.charAt(0).toUpperCase() + what.slice(1)} can’t contain links, line breaks, < or >.`;
+  return null;
+}
+
+// A candidate's name (invites.candidate_name, eval-backend docs/ACCOUNTS.md "Round 2"): the same rules as an
+// account name, because it goes into emails too. `what` words the message: "your name" on the candidate's
+// pages, "the name for jane@x.com" on the Invites form.
+export function checkPersonName(value: string, what = 'your name'): string | null {
+  return plainText(value, what);
+}
+
+// The candidates for POST /admin/invites (the Invites form), as both data sources send them.
+// The invitees as they're sent: emails trimmed and lowercased, the first of any repeats kept, names trimmed
+// (left out when empty).
+export function cleanInvitees(invitees: { email: string; name?: string }[]): { email: string; name?: string }[] {
+  const seen = new Set<string>();
+  const out: { email: string; name?: string }[] = [];
+  for (const i of invitees) {
+    const email = i.email.trim().toLowerCase();
+    if (!email || seen.has(email)) continue;
+    seen.add(email);
+    const name = i.name?.trim();
+    out.push(name ? { email, name } : { email });
+  }
+  return out;
+}
+
+// The first problem with a list of invitees, or null.
+export function checkInvitees(invitees: { email: string; name?: string }[]): string | null {
+  if (invitees.length === 0) return 'Enter at least one email address.';
+  for (const { email, name } of invitees) {
+    if (!EMAIL_PATTERN.test(email)) return `${email} isn't a valid email address.`;
+    const problem = name ? checkPersonName(name, `the name for ${email}`) : null;
+    if (problem) return problem;
+  }
   return null;
 }
 
@@ -87,3 +121,31 @@ export function roleSuggestions(accountRoles: string[], inUse: string[]): string
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------------------------
+// Campaign roles (eval-backend docs/ACCOUNTS.md "Team roles"). Pages hide what the backend would refuse (403):
+// - viewer: reads candidates, reports and events;
+// - editor: also invites, resends and revokes invites, retries reports and makes decisions;
+// - admin: also expires or reopens the campaign and invites team members;
+// - owner: everything (one per campaign: the creator).
+// ---------------------------------------------------------------------------------------------
+
+const ACCESS_RANK: Record<CampaignAccess, number> = { viewer: 0, editor: 1, admin: 2, owner: 3 };
+
+export const canEditCampaign = (access: CampaignAccess | undefined) => ACCESS_RANK[access ?? 'viewer'] >= ACCESS_RANK.editor;
+export const canAdminCampaign = (access: CampaignAccess | undefined) => ACCESS_RANK[access ?? 'viewer'] >= ACCESS_RANK.admin;
+
+// Whether this account may change an invite (resend, revoke, retry its report, decide): editor or above in the
+// invite's campaign. Invites outside a campaign (mock only) belong to the account. A campaign that isn't in
+// the list (not loaded yet) counts as no access, so controls appear only once the role is known.
+export const canEditInvite = (campaignId: string | undefined, campaigns: Pick<Campaign, 'id' | 'access'>[]) =>
+  !campaignId || canEditCampaign(campaigns.find((c) => c.id === campaignId)?.access);
+
+// The share form's choices, least access first (the default is the first).
+export const SHARE_ROLES: { value: ShareRole; label: string }[] = [
+  { value: 'viewer', label: 'Viewer' },
+  { value: 'editor', label: 'Editor' },
+  { value: 'admin', label: 'Admin' },
+];
+
+export const ACCESS_LABEL: Record<CampaignAccess, string> = { owner: 'Owner', admin: 'Admin', editor: 'Editor', viewer: 'Viewer' };

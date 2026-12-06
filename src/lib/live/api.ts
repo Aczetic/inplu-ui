@@ -7,11 +7,12 @@
 // - list rows' report has null verdicts until done, and `scores` instead of `overall`.
 // - GET /admin/invites/:id has no openedAt, acceptedAt or lastActivityAt; they come from the list row.
 // - campaignId is null outside a campaign; the UI leaves it out instead.
-// - decision, decidedAt, lastEmailedAt and the account's settings may be missing from a backend that predates them;
-//   they become null (and the backend's defaults for the settings).
-// Campaigns already have the UI's shape, including `access` (owner or viewer).
+// - decision, decidedAt, lastEmailedAt, candidateName and the account's settings may be missing from a backend that
+//   predates them; they become null (and the backend's defaults for the settings).
+// Campaigns already have the UI's shape, including `access` (owner, admin, editor or viewer); counts.processing
+// becomes 0 when a backend from before it leaves it out.
 
-import { checkAccountUpdate } from '../account';
+import { checkAccountUpdate, checkInvitees, cleanInvitees } from '../account';
 import { EMAIL_NOT_SENT } from '../auth';
 import { ApiError } from '../mock/api';
 import { overallScore, type DimensionId } from '../rubric';
@@ -30,12 +31,15 @@ import type {
   FeedEvent,
   InviteDetail,
   InviteRow,
+  InviteStatus,
   Isolation,
   NewCampaign,
   PublicCampaign,
+  PublicInvite,
   ReportRow,
   ReportStatus,
   SecretHygiene,
+  ShareRole,
   User,
 } from '../types';
 
@@ -48,7 +52,7 @@ import type {
 const STATUS_TEXT: Record<number, string> = {
   400: 'Something in the request wasn’t accepted. Check it and try again.',
   401: 'Your session has ended. Sign in again.',
-  403: 'Only the campaign’s owner can do that.',
+  403: 'Your role in this campaign doesn’t allow that. Ask its owner or an admin.',
   404: 'Not found.',
   409: 'That can’t be done right now.',
   429: 'Too many requests. Wait a minute and try again.',
@@ -95,9 +99,9 @@ async function callOrNull<T>(path: string): Promise<T | null> {
 // ---------------------------------------------------------------------------------------------
 
 // Fields a backend from before them may not send.
-type BackendDecision = { decision?: Decision | null; decidedAt?: string | null; lastEmailedAt?: string | null };
+type BackendDecision = { decision?: Decision | null; decidedAt?: string | null; lastEmailedAt?: string | null; candidateName?: string | null };
 
-type BackendInviteRow = Omit<InviteRow, 'candidateEmail' | 'role' | 'report' | 'campaignId' | 'decision' | 'decidedAt' | 'lastEmailedAt'> & BackendDecision & {
+type BackendInviteRow = Omit<InviteRow, 'candidateEmail' | 'candidateName' | 'role' | 'report' | 'campaignId' | 'decision' | 'decidedAt' | 'lastEmailedAt'> & BackendDecision & {
   candidateEmail: string | null;
   role: string | null;
   campaignId?: string | null;
@@ -109,12 +113,12 @@ type BackendInviteRow = Omit<InviteRow, 'candidateEmail' | 'role' | 'report' | '
   } | null;
 };
 
-type BackendInviteDetail = Omit<InviteDetail, 'candidateEmail' | 'role' | 'openedAt' | 'acceptedAt' | 'lastActivityAt' | 'decision' | 'decidedAt' | 'lastEmailedAt'> & BackendDecision & {
+type BackendInviteDetail = Omit<InviteDetail, 'candidateEmail' | 'candidateName' | 'role' | 'openedAt' | 'acceptedAt' | 'lastActivityAt' | 'decision' | 'decidedAt' | 'lastEmailedAt'> & BackendDecision & {
   candidateEmail: string | null;
   role: string | null;
 };
 
-type BackendFeedEvent = ActivityEvent & { invite: { id: string; candidateEmail: string | null; role: string | null } };
+type BackendFeedEvent = ActivityEvent & { invite: { id: string; candidateEmail: string | null; candidateName?: string | null; role: string | null } };
 
 function toInviteRow(row: BackendInviteRow): InviteRow {
   let report: InviteRow['report'] = null;
@@ -128,6 +132,7 @@ function toInviteRow(row: BackendInviteRow): InviteRow {
   return {
     ...row,
     candidateEmail: row.candidateEmail ?? '',
+    candidateName: row.candidateName || null,
     role: row.role ?? '',
     report,
     campaignId: row.campaignId ?? undefined,
@@ -167,6 +172,7 @@ export async function getInvite(id: string): Promise<InviteDetail | null> {
   return {
     ...detail,
     candidateEmail: detail.candidateEmail ?? '',
+    candidateName: detail.candidateName || row?.candidateName || null,
     role: detail.role ?? '',
     decision: detail.decision ?? null,
     decidedAt: detail.decidedAt ?? null,
@@ -187,7 +193,10 @@ export async function listEvents({ limit = 50, beforeId }: { limit?: number; bef
   const query = new URLSearchParams({ limit: String(limit) });
   if (beforeId) query.set('beforeId', beforeId);
   const events = await call<BackendFeedEvent[]>('GET', `events?${query}`);
-  return events.map((e) => ({ ...e, invite: { id: e.invite.id, candidateEmail: e.invite.candidateEmail ?? '', role: e.invite.role ?? '' } }));
+  return events.map((e) => ({
+    ...e,
+    invite: { id: e.invite.id, candidateEmail: e.invite.candidateEmail ?? '', candidateName: e.invite.candidateName || null, role: e.invite.role ?? '' },
+  }));
 }
 
 // GET /admin/reports/:inviteId (null before the candidate submits: the backend answers 404)
@@ -197,32 +206,43 @@ export async function getReport(inviteId: string): Promise<ReportRow | null> {
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// POST /admin/invites, once per email, one after another. Returns the new rows from a fresh list, each with
-// `emailed` from its answer (the backend emails the code when the invite has an address).
+// POST /admin/invites, once per candidate, one after another (with candidateName when a name was given).
+// Returns the new rows from a fresh list, each with `emailed` from its answer (the backend emails the code
+// when the invite has an address).
 // campaignId puts the invites in that campaign: required here (the account only sees invites inside its
-// campaigns), and it must be an open campaign the account can see (404 otherwise, 409 when closed).
-export async function createInvites(input: { emails: string[]; role: string; campaignId?: string }): Promise<CreatedInvite[]> {
+// campaigns), and it must be an open campaign the account can see (404 otherwise, 409 when closed, 403 for
+// a viewer).
+export async function createInvites(input: { invitees: { email: string; name?: string }[]; role: string; campaignId?: string }): Promise<CreatedInvite[]> {
   const role = input.role.trim();
-  const emails = [...new Set(input.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+  const invitees = cleanInvitees(input.invitees);
   if (!role) throw new ApiError(400, 'Enter the role.');
-  if (emails.length === 0) throw new ApiError(400, 'Enter at least one email address.');
-  const bad = emails.find((e) => !EMAIL_PATTERN.test(e));
-  if (bad) throw new ApiError(400, `${bad} isn't a valid email address.`);
+  const problem = checkInvitees(invitees);
+  if (problem) throw new ApiError(400, problem);
   // A recruiter sees only invites inside their campaigns, so with live data every invite needs one.
   if (!input.campaignId) throw new ApiError(400, 'Choose the campaign these candidates are applying to.');
 
   const created: { id: string; emailed: boolean }[] = [];
-  for (const email of emails) {
+  for (const { email, name } of invitees) {
     try {
       const answer = await call<{ id: string; code: string; expiresAt: string; emailed?: boolean }>('POST', 'invites', {
-        messages: { 404: 'That campaign wasn’t found.', 409: 'That campaign is closed. Reopen it to invite candidates.' },
-        body: { candidateEmail: email, role, ...(input.campaignId ? { campaignId: input.campaignId } : {}) },
+        messages: {
+          403: 'Your role in that campaign doesn’t allow inviting candidates.',
+          404: 'That campaign wasn’t found.',
+          // The backend says why the campaign takes no new candidates.
+          409: (data) =>
+            data?.reason === 'full'
+              ? 'That campaign has reached its candidate limit. Raise the limit to invite more.'
+              : data?.reason === 'expired'
+                ? 'That campaign has passed its end date. Change the date to invite more candidates.'
+                : 'That campaign has expired. Reopen it to invite candidates.',
+        },
+        body: { candidateEmail: email, role, ...(name ? { candidateName: name } : {}), ...(input.campaignId ? { campaignId: input.campaignId } : {}) },
       });
       created.push({ id: answer.id, emailed: answer.emailed === true });
     } catch (err) {
       // Some invites may already exist (and be emailed); say so, so nobody sends them twice.
       const reason = err instanceof Error ? err.message : 'Something went wrong.';
-      const done = created.length ? `${created.length} of ${emails.length} invites were created. ` : '';
+      const done = created.length ? `${created.length} of ${invitees.length} invites were created. ` : '';
       throw new ApiError(err instanceof ApiError ? err.status : 500, `${done}The invite for ${email} failed: ${reason}`);
     }
   }
@@ -311,13 +331,13 @@ export async function getPublicCampaign(id: string): Promise<PublicCampaign | nu
   throw new ApiError(res.ok ? 500 : res.status, typeof data?.message === 'string' ? data.message : 'Something went wrong. Try again.');
 }
 
-// POST /api/apply { campaignId, email } (our route handler -> POST /v0/campaigns/:id/apply). The page words
-// each status itself (src/components/marketing/campaign-start.tsx).
-export async function applyToCampaign(id: string, email: string): Promise<ApplyResult> {
+// POST /api/apply { campaignId, name, email } (our route handler -> POST /v0/campaigns/:id/apply). The page
+// words each status itself (src/components/marketing/apply-form.tsx).
+export async function applyToCampaign(id: string, candidate: { name: string; email: string }): Promise<ApplyResult> {
   const res = await fetch('/api/apply', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ campaignId: id, email: email.trim() }),
+    body: JSON.stringify({ campaignId: id, name: candidate.name.trim(), email: candidate.email.trim() }),
     cache: 'no-store',
   });
   const data = await res.json().catch(() => null);
@@ -330,6 +350,35 @@ export async function applyToCampaign(id: string, email: string): Promise<ApplyR
       ...(typeof wait === 'number' && wait > 0 ? { retryAfterSeconds: wait } : {}),
     };
   }
+  throw new ApiError(res.status, typeof data?.message === 'string' ? data.message : 'Something went wrong. Try again.');
+}
+
+const INVITE_STATUSES: InviteStatus[] = ['pending', 'accepted', 'completed', 'expired', 'revoked'];
+
+// GET /api/invite?code=… (our route handler -> the backend's public GET /v0/invites/:code). null for an unknown
+// code. Not an admin call: the downloads page uses it, signed out.
+export async function getPublicInvite(code: string): Promise<PublicInvite | null> {
+  const res = await fetch(`/api/invite?code=${encodeURIComponent(code)}`, { cache: 'no-store' });
+  if (res.status === 404 || res.status === 400) return null;
+  const data = await res.json().catch(() => null);
+  if (res.ok && data && INVITE_STATUSES.includes(data.status)) {
+    const text = (v: unknown) => (typeof v === 'string' && v ? v : null);
+    return { role: text(data.role), candidateName: text(data.candidateName), status: data.status };
+  }
+  throw new ApiError(res.ok ? 500 : res.status, typeof data?.message === 'string' ? data.message : 'Something went wrong. Try again.');
+}
+
+// POST /api/invite/name { code, name } (our route handler -> POST /v0/invites/:code/name). The page words each
+// status itself (src/components/marketing/name-step.tsx).
+export async function setCandidateName(code: string, name: string): Promise<{ ok: true }> {
+  const res = await fetch('/api/invite/name', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code, name: name.trim() }),
+    cache: 'no-store',
+  });
+  if (res.ok) return { ok: true };
+  const data = await res.json().catch(() => null);
   throw new ApiError(res.status, typeof data?.message === 'string' ? data.message : 'Something went wrong. Try again.');
 }
 
@@ -351,40 +400,48 @@ export async function updateMe(update: AccountUpdate): Promise<User> {
   return toUser('user' in answer ? answer.user : answer);
 }
 
+// A backend from before `processing` leaves it out of the counts.
+type BackendCampaign = Omit<Campaign, 'counts'> & { counts: Omit<Campaign['counts'], 'processing'> & { processing?: number } };
+const toCampaign = (c: BackendCampaign): Campaign => ({ ...c, counts: { ...c.counts, processing: c.counts.processing ?? 0 } });
+
 // GET /admin/campaigns: the account's campaigns (its own and those shared with it), newest first.
 export async function listCampaigns(): Promise<Campaign[]> {
-  return call<Campaign[]>('GET', 'campaigns');
+  return (await call<BackendCampaign[]>('GET', 'campaigns')).map(toCampaign);
 }
 
 // GET /admin/campaigns/:id (null for an unknown id, or one the account isn't a member of: both 404)
 export async function getCampaign(id: string): Promise<Campaign | null> {
-  return callOrNull<Campaign>(`campaigns/${encodeURIComponent(id)}`);
+  const campaign = await callOrNull<BackendCampaign>(`campaigns/${encodeURIComponent(id)}`);
+  return campaign && toCampaign(campaign);
 }
 
 // POST /admin/campaigns: 201 with the new campaign; the account becomes its owner.
 export async function createCampaign(input: NewCampaign): Promise<Campaign> {
-  return call<Campaign>('POST', 'campaigns', {
+  const campaign = await call<BackendCampaign>('POST', 'campaigns', {
     body: { name: input.name.trim(), role: input.role.trim(), candidateText: input.candidateText.trim(), dimensions: input.dimensions },
   });
+  return toCampaign(campaign);
 }
 
-// POST /admin/campaigns/:id/status (owner only): the updated campaign.
+// POST /admin/campaigns/:id/status (owner or admin): the updated campaign.
 export async function setCampaignStatus(id: string, status: CampaignStatus): Promise<Campaign> {
-  return call<Campaign>('POST', `campaigns/${encodeURIComponent(id)}/status`, {
+  const campaign = await call<BackendCampaign>('POST', `campaigns/${encodeURIComponent(id)}/status`, {
     body: { status },
-    messages: { 403: 'Only the campaign’s owner can open or close it.', 404: 'No campaign with this id.' },
+    messages: { 403: 'Only the campaign’s owner or an admin can expire or reopen it.', 404: 'No campaign with this id.' },
   });
+  return toCampaign(campaign);
 }
 
-// POST /admin/campaigns/:id/share (owner only): the backend emails a link to /share/accept?token=….
-export async function shareCampaign(id: string, email: string): Promise<{ ok: true }> {
+// POST /admin/campaigns/:id/share { email, role } (owner or admin): the backend emails a link to
+// /share/accept?token=…; accepting adds the teammate with that role.
+export async function shareCampaign(id: string, email: string, role: ShareRole): Promise<{ ok: true }> {
   const address = email.trim().toLowerCase();
   if (!EMAIL_PATTERN.test(address)) throw new ApiError(400, 'Enter a valid email address.');
   return call('POST', `campaigns/${encodeURIComponent(id)}/share`, {
-    body: { email: address },
+    body: { email: address, role },
     messages: {
       400: 'That email address wasn’t accepted. Check it and try again.',
-      403: 'Only the campaign’s owner can share it.',
+      403: 'Only the campaign’s owner or an admin can invite team members.',
       404: 'No campaign with this id.',
       502: EMAIL_NOT_SENT,
       503: EMAIL_NOT_SENT,

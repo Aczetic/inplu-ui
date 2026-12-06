@@ -1,26 +1,31 @@
 'use client';
 
-// One campaign: its careers-page link, open/close, its candidates ranked by overall score, and the
-// rubric it is scored on. Candidates with a report come first, best first; the rest follow by stage.
-// Owners can also share it with colleagues and close or reopen it; viewers (it was shared with them) only look.
-import { AlertTriangle, ArrowLeft, BriefcaseBusiness, Info, Loader2, Lock, LockOpen, Send } from 'lucide-react';
+// One campaign: its embed link (for the careers page), the Monitor counts, its candidates ranked by overall
+// score, and the rubric it is scored on. Candidates with a report come first, best first; the rest follow by
+// stage. Owners and admins can also invite team members and expire or reopen it (eval-backend docs/ACCOUNTS.md
+// "Team roles"; src/lib/account.ts); editors and viewers don't see those controls.
+import { AlertTriangle, ArrowLeft, BriefcaseBusiness, CircleCheck, Hourglass, Info, Loader2, Lock, LockOpen, Send, Users } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CopyButton } from '@/components/dashboard/copy-button';
+import { KpiCard } from '@/components/dashboard/kpi-card';
 import { FadeIn, StaggerItem, StaggerList } from '@/components/dashboard/motion';
 import { EmptyState, Panel } from '@/components/dashboard/page-header';
 import { DecisionBadge, displayName, HygieneBadge, IsolationBadge, Score, StageBadge } from '@/components/dashboard/status';
 import { invalidate, useCampaign, useInvites } from '@/components/dashboard/use-data';
+import { canAdminCampaign, SHARE_ROLES } from '@/lib/account';
 import { api } from '@/lib/api';
 import { inviteStage, plural, type Stage } from '@/lib/stage';
-import type { Campaign, InviteRow } from '@/lib/types';
+import type { Campaign, CampaignStatus, InviteRow, ShareRole } from '@/lib/types';
 import { formatDate } from '@/lib/wording';
-import { CampaignCounts, CampaignRubric, CampaignStatusBadge, dimensionsLabel, SHARED_WITH_YOU } from './campaign-parts';
+import { CampaignRubric, CampaignStatusBadge, dimensionsLabel, sharedWithYou } from './campaign-parts';
 
 type Row = { inv: InviteRow; stage: Stage; score: number | null; rank?: number };
 
@@ -74,21 +79,27 @@ export function CampaignView({ id }: { id: string }) {
 
 function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; invites: InviteRow[]; invitesLoading: boolean }) {
   const [busy, setBusy] = useState(false);
-  const closed = campaign.status === 'closed';
+  const [confirmExpire, setConfirmExpire] = useState(false);
+  const closed = campaign.status === 'closed'; // shown as "Expired"
   const owner = campaign.access === 'owner';
+  const admin = canAdminCampaign(campaign.access); // expire or reopen, invite team members
   // The link is stored relative; show it in full, with this site's public address, so it can go straight
   // onto a careers page.
   // Safe to read window here: this only renders in the browser, once the campaign has loaded.
   const fullLink = typeof window === 'undefined' ? campaign.link : `${window.location.origin}${campaign.link}`;
   const { ranked, rest } = rankRows(invites);
+  const scores = ranked.map((r) => r.score!);
+  const average = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
 
-  async function toggle() {
+  // Expire (the API's "closed") or reopen. Success only once the backend has answered.
+  async function setStatus(next: CampaignStatus) {
     setBusy(true);
     try {
-      await api.setCampaignStatus(campaign.id, closed ? 'open' : 'closed');
-      toast.success(closed ? 'Campaign reopened' : 'Campaign closed', {
-        description: closed ? 'New candidates can start again.' : "Candidates and reports stay. New candidates can't start.",
+      await api.setCampaignStatus(campaign.id, next);
+      toast.success(next === 'open' ? 'Campaign reopened' : 'Campaign expired', {
+        description: next === 'open' ? 'New candidates can start again.' : "Candidates and reports stay. New candidates can't start.",
       });
+      setConfirmExpire(false);
       invalidate();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Something went wrong. Try again.');
@@ -112,44 +123,77 @@ function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; inv
             </div>
             <p className="text-sm text-muted-foreground">
               {campaign.role} · {dimensionsLabel(campaign)} · Created {formatDate(campaign.createdAt)}
-              {!owner && ` · ${SHARED_WITH_YOU}`}
+              {!owner && ` · ${sharedWithYou(campaign.access)}`}
             </p>
           </div>
-          {owner && (
-            <Button size="sm" variant="outline" className="self-start" onClick={toggle} disabled={busy}>
+          {admin && (
+            <Button size="sm" variant="outline" className="self-start" onClick={() => (closed ? setStatus('open') : setConfirmExpire(true))} disabled={busy}>
               {busy ? <Loader2 className="animate-spin" aria-hidden /> : closed ? <LockOpen aria-hidden /> : <Lock aria-hidden />}
-              {closed ? 'Reopen campaign' : 'Close campaign'}
+              {closed ? 'Reopen campaign' : 'Expire campaign'}
             </Button>
           )}
         </div>
       </header>
 
-      <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <Panel title="Careers-page link" bodyClassName="space-y-2 p-4">
-          <p className="text-sm text-muted-foreground">
-            Share this link on your careers page. Candidates who open it enter their email and get their invite code by email.
-          </p>
-          <div className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pr-1.5 pl-3">
-            <code className="min-w-0 flex-1 truncate font-mono text-[13px]" title={fullLink}>
-              {fullLink}
-            </code>
-            <CopyButton value={fullLink} label="Copy link">
-              Copy
-            </CopyButton>
-          </div>
-          {closed && (
-            <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-              <Info className="mt-px size-3.5 shrink-0" aria-hidden />
-              Closed campaigns keep their candidates and reports. New candidates can&apos;t start.
-            </p>
-          )}
-        </Panel>
-        <Panel title="So far" bodyClassName="p-4">
-          <CampaignCounts counts={campaign.counts} />
-        </Panel>
-      </div>
+      <Dialog open={confirmExpire} onOpenChange={(open) => !busy && setConfirmExpire(open)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Expire this campaign?</DialogTitle>
+            <DialogDescription>New candidates can&apos;t start. Existing candidates and reports stay.</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="outline" disabled={busy}>
+                Cancel
+              </Button>
+            </DialogClose>
+            <Button onClick={() => setStatus('closed')} disabled={busy}>
+              {busy && <Loader2 className="animate-spin" aria-hidden />}
+              Expire campaign
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start">
+      <Panel title="Embed link" bodyClassName="space-y-2 p-4">
+        <p className="text-sm text-muted-foreground">
+          Put this link on your careers page or in a job post. Candidates who open it enter their name and email and get their invite code by email.
+        </p>
+        <div className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pr-1.5 pl-3">
+          <code className="min-w-0 flex-1 truncate font-mono text-[13px]" title={fullLink}>
+            {fullLink}
+          </code>
+          <CopyButton value={fullLink} label="Copy link">
+            Copy
+          </CopyButton>
+        </div>
+        {closed && (
+          <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+            <Info className="mt-px size-3.5 shrink-0" aria-hidden />
+            Expired campaigns keep their candidates and reports. New candidates can&apos;t start.
+          </p>
+        )}
+      </Panel>
+
+      <section aria-labelledby="monitor-title" className="space-y-3">
+        <h2 id="monitor-title" className="text-sm font-medium">
+          Monitor
+        </h2>
+        <StaggerList as="div" className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          <KpiCard icon={<Users />} label="Applied" value={campaign.counts.applied} sub="Invited or applied through the link" />
+          <KpiCard icon={<Hourglass />} label="Processing" value={campaign.counts.processing} sub="Reports being written" />
+          <KpiCard icon={<Send />} label="Submitted" value={campaign.counts.submitted} sub="Shared their sessions" />
+          <KpiCard
+            icon={<CircleCheck />}
+            label="Reports ready"
+            value={campaign.counts.reportsReady}
+            sub={average != null ? `Average score ${average.toFixed(1)}` : 'No reports yet'}
+          />
+          <KpiCard icon={<AlertTriangle />} label="Flagged" value={campaign.counts.flagged} tone="red" sub="Secrets typed or files outside the project" />
+        </StaggerList>
+      </section>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
         <Panel
           title="Candidates, best first"
           action={!invitesLoading && <span className="text-xs text-muted-foreground tabular-nums">{plural(invites.length, 'candidate')}</span>}
@@ -192,7 +236,7 @@ function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; inv
         </Panel>
 
         <div className="min-w-0 space-y-6">
-          {owner && <SharePanel campaignId={campaign.id} />}
+          {admin && <SharePanel campaignId={campaign.id} />}
           <Panel
             title="Rubric"
             action={
@@ -210,9 +254,11 @@ function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; inv
   );
 }
 
-// Owners only: email a colleague a link that adds this campaign to their account as a viewer.
+// Owners and admins only: email a teammate a link that adds this campaign to their account with the chosen
+// role (POST /admin/campaigns/:id/share { email, role }). The toast says "sent" only after the backend answers.
 function SharePanel({ campaignId }: { campaignId: string }) {
   const [email, setEmail] = useState('');
+  const [role, setRole] = useState<ShareRole>('viewer');
   const [busy, setBusy] = useState(false);
 
   async function share(e: React.FormEvent) {
@@ -221,8 +267,9 @@ function SharePanel({ campaignId }: { campaignId: string }) {
     if (!address) return;
     setBusy(true);
     try {
-      await api.shareCampaign(campaignId, address);
-      toast.success(`Sent an invite to ${address}`, { description: 'The link in it works for 7 days.' });
+      await api.shareCampaign(campaignId, address, role);
+      const label = SHARE_ROLES.find((r) => r.value === role)?.label ?? role;
+      toast.success(`Sent an invite to ${address}`, { description: `They join as ${label}. The link in the email works for 7 days.` });
       setEmail('');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "The invite couldn't be sent. Try again.");
@@ -232,12 +279,14 @@ function SharePanel({ campaignId }: { campaignId: string }) {
   }
 
   return (
-    <Panel title="Share with your team" bodyClassName="p-4">
-      <form onSubmit={share} className="space-y-2" noValidate>
-        <Label htmlFor="share-email" className="sr-only">
-          Colleague&apos;s email
-        </Label>
-        <div className="flex gap-2">
+    <Panel title="Invite team members" bodyClassName="p-4">
+      <form onSubmit={share} className="space-y-3" noValidate>
+        <p id="share-help" className="text-xs text-pretty text-muted-foreground">
+          Give a teammate access to this campaign. Viewers can read candidates and reports; editors can also invite candidates and make decisions; admins can
+          also expire the campaign and invite others.
+        </p>
+        <div className="space-y-1.5">
+          <Label htmlFor="share-email">Email</Label>
           <Input
             id="share-email"
             type="email"
@@ -245,17 +294,31 @@ function SharePanel({ campaignId }: { campaignId: string }) {
             placeholder="name@company.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="min-w-0 flex-1"
             aria-describedby="share-help"
           />
-          <Button type="submit" size="sm" className="h-8 shrink-0" disabled={busy || !email.trim()}>
-            {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
-            Share
-          </Button>
         </div>
-        <p id="share-help" className="text-xs text-muted-foreground">
-          They get an email with a link. Once they sign in with that address, they can see the candidates and reports.
-        </p>
+        <div className="space-y-1.5">
+          <Label htmlFor="share-role">Role</Label>
+          {/* The select and the button share one row, so they line up. */}
+          <div className="flex items-center gap-2">
+            <Select value={role} onValueChange={(v) => setRole(v as ShareRole)}>
+              <SelectTrigger id="share-role" className="min-w-0 flex-1">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {SHARE_ROLES.map((r) => (
+                  <SelectItem key={r.value} value={r.value}>
+                    {r.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button type="submit" className="shrink-0" disabled={busy || !email.trim()}>
+              {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
+              Send invite
+            </Button>
+          </div>
+        </div>
       </form>
     </Panel>
   );
@@ -304,11 +367,13 @@ export function CampaignSkeleton() {
         <Skeleton className="h-7 w-64 max-w-full" />
         <Skeleton className="h-4 w-80 max-w-full" />
       </div>
-      <div className="grid gap-4 md:grid-cols-2">
-        <Skeleton className="h-32 rounded-xl" />
-        <Skeleton className="h-32 rounded-xl" />
+      <Skeleton className="h-32 rounded-xl" />
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        {Array.from({ length: 5 }, (_, i) => (
+          <Skeleton key={i} className="h-28 rounded-xl" />
+        ))}
       </div>
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <Skeleton className="h-72 rounded-xl" />
         <Skeleton className="h-56 rounded-xl" />
       </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDownWideNarrow, Search, UserPlus, Users, X } from 'lucide-react';
+import { ArrowDownWideNarrow, FileText, Search, UserPlus, Users, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -15,11 +15,21 @@ import type { InviteRow } from '@/lib/types';
 import { timeAgo } from '@/lib/wording';
 import { FadeIn, staggerChild, staggerParent } from './motion';
 import { EmptyState, PageHeader } from './page-header';
-import { DecisionBadge, displayName, HygieneBadge, IsolationBadge, Score, StageBadge, StageProgress } from './status';
+import { DecisionBadge, displayName, IsolationBadge, Score, StageBadge, StageProgress } from './status';
 import { useCampaigns, useInvites } from './use-data';
 
 type Sort = 'activity' | 'score';
-type Row = { inv: InviteRow; stage: Stage; name: string };
+type Row = { inv: InviteRow; stage: Stage; name: string; score: number | null };
+
+// The score filter (?score=): bands of the overall score out of 5, or no score yet (no finished report).
+const SCORE_FILTERS = [
+  { key: 'all', label: 'All scores', test: () => true },
+  { key: '4plus', label: '4 and above', test: (s: number | null) => s !== null && s >= 4 },
+  { key: '3to4', label: '3 to 4', test: (s: number | null) => s !== null && s >= 3 && s < 4 },
+  { key: 'below3', label: 'Below 3', test: (s: number | null) => s !== null && s < 3 },
+  { key: 'none', label: 'No score yet', test: (s: number | null) => s === null },
+] as const;
+type ScoreKey = (typeof SCORE_FILTERS)[number]['key'];
 
 const lastTouched = (inv: InviteRow) => Date.parse(inv.lastActivityAt ?? inv.createdAt);
 
@@ -34,6 +44,7 @@ export function CandidatesTable() {
   const urlStage = (params.get('stage') ?? 'all') as StageKey | 'all';
   const urlSort: Sort = params.get('sort') === 'score' ? 'score' : 'activity';
   const urlCampaign = params.get('campaign') ?? 'all';
+  const scoreFilter = SCORE_FILTERS.find((f) => f.key === params.get('score')) ?? SCORE_FILTERS[0];
   // An unknown id (or live data, which has no campaigns yet) means no campaign filter, not an empty list.
   const campaignFilter = campaigns.some((c) => c.id === urlCampaign) ? urlCampaign : 'all';
   const campaignName = campaigns.find((c) => c.id === campaignFilter)?.name ?? 'All campaigns';
@@ -62,7 +73,16 @@ export function CandidatesTable() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
 
-  const rows: Row[] = useMemo(() => invites.map((inv) => ({ inv, stage: inviteStage(inv), name: displayName(inv) })), [invites]);
+  const rows: Row[] = useMemo(
+    () =>
+      invites.map((inv) => ({
+        inv,
+        stage: inviteStage(inv),
+        name: displayName(inv),
+        score: inv.report?.status === 'done' ? (inv.report.overall ?? null) : null,
+      })),
+    [invites],
+  );
 
   const counts = useMemo(() => {
     const c: Partial<Record<StageKey, number>> = {};
@@ -76,19 +96,21 @@ export function CandidatesTable() {
       (r) =>
         (urlStage === 'all' || r.stage.key === urlStage) &&
         (campaignFilter === 'all' || r.inv.campaignId === campaignFilter) &&
+        scoreFilter.test(r.score) &&
         (!needle || [r.inv.candidateName, r.inv.candidateEmail, r.inv.role].some((f) => f?.toLowerCase().includes(needle))),
     );
     return list.sort((a, b) => {
       if (urlSort === 'score') {
-        const sa = a.inv.report?.overall ?? -1;
-        const sb = b.inv.report?.overall ?? -1;
+        const sa = a.score ?? -1;
+        const sb = b.score ?? -1;
         if (sb !== sa) return sb - sa;
       }
       return lastTouched(b.inv) - lastTouched(a.inv);
     });
-  }, [rows, q, urlStage, urlSort, campaignFilter]);
+  }, [rows, q, urlStage, urlSort, campaignFilter, scoreFilter]);
 
-  const filtered = q.trim() !== '' || urlStage !== 'all' || campaignFilter !== 'all';
+  const filtered = q.trim() !== '' || urlStage !== 'all' || campaignFilter !== 'all' || scoreFilter.key !== 'all';
+  const listKey = `${urlStage}|${urlSort}|${campaignFilter}|${scoreFilter.key}`; // replays the list animation when a filter changes
   const open = (id: string) => router.push(`/dashboard/candidates/${id}`);
 
   return (
@@ -131,7 +153,7 @@ export function CandidatesTable() {
             </Select>
           )}
           <Select value={urlStage} onValueChange={(v) => setParam('stage', v === 'all' ? null : v)}>
-            <SelectTrigger size="sm" className="min-w-0 flex-1 sm:w-48 sm:flex-none" aria-label="Filter by stage">
+            <SelectTrigger size="sm" className="min-w-36 flex-1 sm:w-48 sm:flex-none" aria-label="Filter by stage">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -146,10 +168,22 @@ export function CandidatesTable() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={urlSort} onValueChange={(v) => setParam('sort', v === 'score' ? 'score' : null)}>
-            <SelectTrigger size="sm" className="min-w-0 flex-1 sm:w-44 sm:flex-none" aria-label="Sort by">
-              <ArrowDownWideNarrow className="size-3.5 text-muted-foreground" />
+          <Select value={scoreFilter.key} onValueChange={(v: string) => setParam('score', (v as ScoreKey) === 'all' ? null : v)}>
+            <SelectTrigger size="sm" className="min-w-36 flex-1 sm:w-40 sm:flex-none" aria-label="Filter by score">
               <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SCORE_FILTERS.map((f) => (
+                <SelectItem key={f.key} value={f.key}>
+                  {f.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={urlSort} onValueChange={(v) => setParam('sort', v === 'score' ? 'score' : null)}>
+            <SelectTrigger size="sm" className="min-w-36 flex-1 sm:w-44 sm:flex-none" aria-label="Sort by">
+              <ArrowDownWideNarrow className="size-3.5 text-muted-foreground" />
+              <SelectValue className="flex-1" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="activity">Last activity</SelectItem>
@@ -188,9 +222,11 @@ export function CandidatesTable() {
               <TableHead>Role</TableHead>
               <TableHead>Stage</TableHead>
               <TableHead className="text-right">Score</TableHead>
-              <TableHead>Secrets</TableHead>
               <TableHead>Project</TableHead>
-              <TableHead className="pr-4 text-right">Last activity</TableHead>
+              <TableHead className="text-right">Last activity</TableHead>
+              <TableHead className="w-32 pr-4">
+                <span className="sr-only">Report</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           {loading ? (
@@ -205,14 +241,14 @@ export function CandidatesTable() {
                   <TableCell><Skeleton className="h-5 w-24 rounded-full" /></TableCell>
                   <TableCell><Skeleton className="ml-auto h-3.5 w-8" /></TableCell>
                   <TableCell><Skeleton className="h-5 w-20 rounded-full" /></TableCell>
-                  <TableCell><Skeleton className="h-5 w-20 rounded-full" /></TableCell>
-                  <TableCell className="pr-4"><Skeleton className="ml-auto h-3.5 w-16" /></TableCell>
+                  <TableCell><Skeleton className="ml-auto h-3.5 w-16" /></TableCell>
+                  <TableCell className="pr-4" />
                 </TableRow>
               ))}
             </TableBody>
           ) : (
-            <motion.tbody key={`${urlStage}|${urlSort}|${campaignFilter}`} data-slot="table-body" className="[&_tr:last-child]:border-0" variants={staggerParent} initial="hidden" animate="show">
-              {shown.map(({ inv, stage, name }) => (
+            <motion.tbody key={listKey} data-slot="table-body" className="[&_tr:last-child]:border-0" variants={staggerParent} initial="hidden" animate="show">
+              {shown.map(({ inv, stage, name, score }) => (
                 <motion.tr
                   key={inv.id}
                   variants={staggerChild}
@@ -236,16 +272,23 @@ export function CandidatesTable() {
                     </div>
                   </TableCell>
                   <TableCell className="text-right">
-                    <Score value={inv.report?.status === 'done' ? inv.report.overall : null} />
-                  </TableCell>
-                  <TableCell>
-                    <HygieneBadge value={inv.report?.status === 'done' ? inv.report.secretHygiene : undefined} />
+                    <Score value={score} className="justify-end" />
                   </TableCell>
                   <TableCell>
                     <IsolationBadge value={inv.report?.status === 'done' ? inv.report.isolation : undefined} />
                   </TableCell>
-                  <TableCell className="pr-4 text-right text-xs text-muted-foreground tabular-nums">
+                  <TableCell className="text-right text-xs text-muted-foreground tabular-nums">
                     <time dateTime={inv.lastActivityAt ?? inv.createdAt}>{timeAgo(inv.lastActivityAt ?? inv.createdAt)}</time>
+                  </TableCell>
+                  <TableCell className="pr-4 text-right">
+                    {inv.report?.status === 'done' && (
+                      <Button asChild variant="outline" size="xs" onClick={(e) => e.stopPropagation()}>
+                        <Link href={`/dashboard/candidates/${inv.id}#report`} aria-label={`Open report for ${name}`}>
+                          <FileText aria-hidden />
+                          Open report
+                        </Link>
+                      </Button>
+                    )}
                   </TableCell>
                 </motion.tr>
               ))}
@@ -268,8 +311,8 @@ export function CandidatesTable() {
             <Empty filtered={filtered} />
           </div>
         ) : (
-          <motion.ul key={`${urlStage}|${urlSort}|${campaignFilter}`} className="space-y-2" variants={staggerParent} initial="hidden" animate="show">
-            {shown.map(({ inv, stage, name }) => (
+          <motion.ul key={listKey} className="space-y-2" variants={staggerParent} initial="hidden" animate="show">
+            {shown.map(({ inv, stage, name, score }) => (
               <motion.li key={inv.id} variants={staggerChild}>
                 <Link href={`/dashboard/candidates/${inv.id}`} className="block rounded-xl border bg-card p-4 transition-colors active:bg-muted/50">
                   <div className="flex items-start justify-between gap-3">
@@ -278,17 +321,12 @@ export function CandidatesTable() {
                       <p className="truncate text-xs text-muted-foreground">{inv.candidateEmail}</p>
                       <p className="truncate text-xs text-muted-foreground">{inv.role}</p>
                     </div>
-                    {inv.report?.status === 'done' && <Score value={inv.report.overall} className="shrink-0 text-base" />}
+                    {score !== null && <Score value={score} className="shrink-0 text-base" />}
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-1.5">
                     <StageBadge stage={stage} />
                     {inv.decision && <DecisionBadge decision={inv.decision} decidedAt={inv.decidedAt} />}
-                    {inv.report?.status === 'done' && (
-                      <>
-                        <HygieneBadge value={inv.report.secretHygiene} />
-                        <IsolationBadge value={inv.report.isolation} />
-                      </>
-                    )}
+                    {inv.report?.status === 'done' && <IsolationBadge value={inv.report.isolation} />}
                   </div>
                   <div className="mt-3 flex items-center justify-between gap-3">
                     <StageProgress stage={stage} className="w-28" />

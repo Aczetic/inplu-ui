@@ -8,7 +8,7 @@ personal details and scores the work; recruiters see the analysis, never the pro
 |---|---|---|
 | Landing | `/` | Recruiters evaluating the product |
 | Start page | `/start?code=INV-XXXX-XXXX` | Candidates, from the invite email: install steps and download |
-| Careers-page link | `/start?c=<campaign id>` | Candidates, from a company's careers page: the opening, then their email; the invite code arrives by email |
+| Embed link | `/start?c=<campaign id>` | Candidates, from a company's careers page: the opening, then their name and email; the invite code arrives by email |
 | Status | `/status?code=INV-XXXX-XXXX` | Candidates: where their application stands (linked from the decision emails) |
 | Sign-in | `/login`, `/signup` | Recruiters: an account per person, signed in with a code sent by email (live data); open with the mock |
 | Shared campaign | `/share/accept?token=…` | Recruiters a campaign was shared with, from the email |
