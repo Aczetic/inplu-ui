@@ -22,6 +22,13 @@ export const installCommands = (inviteCode = 'INV-XXXX-XXXX') => [
   `claude plugin install ${PLUGIN.name}@${PLUGIN.marketplaceName} --config invite_code=${inviteCode}`,
 ];
 
+// The invite code is saved with the installed plugin, so a candidate who installed it for an earlier invite
+// removes it (and the old download's marketplace) before installing again with the new code.
+export const uninstallCommands = [
+  `claude plugin uninstall ${PLUGIN.name}@${PLUGIN.marketplaceName}`,
+  `claude plugin marketplace remove ${PLUGIN.marketplaceName}`,
+];
+
 // Coding agents a candidate can share sessions from. The start page lists them; only those with a
 // `path` have a guide today, the rest show as coming soon. Add a guide page and a path to enable one.
 export type Platform = { id: string; name: string; path?: string };

@@ -29,7 +29,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/lib/api';
-import { installCommands, PLUGIN } from '@/lib/brand';
+import { installCommands, PLUGIN, uninstallCommands } from '@/lib/brand';
 import type { ClosedReason, PublicCampaign, PublicInvite } from '@/lib/types';
 import { CANDIDATE_CLOSED_TEXT } from '@/lib/wording';
 
@@ -242,6 +242,15 @@ function StartFlow({ urlCode, campaignId, pending = false }: { urlCode: string |
               </p>
               <CommandBlock command={marketplaceCommand} className="mt-3" />
               <CommandBlock command={installCommand} className="mt-2" />
+              <div className="mt-5 rounded-lg border bg-muted/30 p-3">
+                <p className="font-medium text-foreground">Installed it before, for another invite?</p>
+                <p className="mt-1">
+                  Your old invite code is saved with the plugin, so remove it first, then run the two commands above with your new
+                  code.
+                </p>
+                <CommandBlock command={uninstallCommands[0]} className="mt-3" />
+                <CommandBlock command={uninstallCommands[1]} className="mt-2" />
+              </div>
             </Step>
             <Step n={4} icon={MessageSquarePlus} title="Start a new session and share">
               <p>
