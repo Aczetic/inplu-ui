@@ -5,6 +5,7 @@
 
 import { canAdminCampaign, canDeleteCampaign, canDeleteInvite, canEditCampaign, checkAccountUpdate, checkInvitees, checkPersonName, cleanInvitees, cleanRoles } from '../account';
 import { checkAiFilterQuery } from '../ai-filter';
+import { checkChatMessage } from '../report-chat';
 import { checkLimits, closedReason, seatsTaken } from '../campaign';
 import { checkDimension, checkEnhanceDraft, checkNewDimension, checkPicks, checkWeight, cleanDimension, DEFAULT_WEIGHT, DIMENSION_NAME_MAX, MAX_CAMPAIGN_DIMENSIONS, MAX_LIBRARY_DIMENSIONS } from '../dimensions';
 import { chosenDimensions, DIMENSIONS, MIN_CAMPAIGN_DIMENSIONS, reportOverall } from '../rubric';
@@ -20,6 +21,7 @@ import type {
   CampaignLimitsUpdate,
   CampaignStatus,
   CandidateStatus,
+  ChatMessage,
   ClosedReason,
   CreatedInvite,
   Decision,
@@ -973,4 +975,38 @@ export async function aiFilter(campaignId: string, query: string): Promise<AiFil
       ? 'Demo data: the mock only understands dimension names, strong or weak, secrets and staying in the project, so it listed the strongest overall scores.'
       : undefined;
   return { candidates: matches.map(({ id, reason }) => ({ id, reason })), ...(note ? { note } : {}) };
+}
+
+// The report chat (GET, POST, DELETE /admin/invites/:id/chat). The mock keeps one thread per candidate in memory and
+// answers every question with the same demo reply, which says so. 404 unless the candidate has a finished report.
+const CHATS = new Map<string, ChatMessage[]>();
+const DEMO_REPLY =
+  'This is a demo answer, not AI. With live data, the answer comes from this candidate’s report only: the summary, scores, remarks, evidence and the two checks.\n\nIt never sees the candidate’s prompts or code.';
+
+function chatFor(inviteId: string): ChatMessage[] {
+  const inv = findInvite(inviteId);
+  if (!inv || inv.reportRow?.status !== 'done') throw new ApiError(404, 'This candidate wasn’t found, or their report isn’t ready.');
+  if (!CHATS.has(inviteId)) CHATS.set(inviteId, []);
+  return CHATS.get(inviteId)!;
+}
+
+export async function listChat(inviteId: string): Promise<ChatMessage[]> {
+  return clone(chatFor(inviteId));
+}
+
+export async function askChat(inviteId: string, message: string): Promise<ChatMessage> {
+  const problem = checkChatMessage(message);
+  if (problem) throw new ApiError(400, problem);
+  const thread = chatFor(inviteId);
+  await new Promise((resolve) => setTimeout(resolve, 1200)); // a little slower, so the pending state shows
+  const now = new Date().toISOString();
+  thread.push({ id: `q${thread.length + 1}`, role: 'user', content: message.trim(), createdAt: now });
+  const reply: ChatMessage = { id: `a${thread.length + 1}`, role: 'assistant', content: DEMO_REPLY, createdAt: now };
+  thread.push(reply);
+  return clone(reply);
+}
+
+export async function clearChat(inviteId: string): Promise<{ ok: true }> {
+  chatFor(inviteId).length = 0;
+  return { ok: true };
 }

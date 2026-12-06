@@ -16,6 +16,7 @@ import { scoreColor } from '@/lib/score-color';
 import { canRetryReport, plural, type Stage, type Tone } from '@/lib/stage';
 import type { Isolation, Report, ReportRow, SecretHygiene } from '@/lib/types';
 import { errorWords, formatDateTime, timeAgo } from '@/lib/wording';
+import { ReportChat } from './report-chat';
 import { ScoreRadar } from './score-radar';
 import { PRESS, SectionTitle, where } from './shared';
 
@@ -37,7 +38,7 @@ export function ReportTab({
   onChanged: () => void;
 }) {
   if (!report) return <NoReport stage={stage} />;
-  if (report.status === 'done' && report.report) return <ReportView report={report.report} dimensions={dimensions} />;
+  if (report.status === 'done' && report.report) return <ReportView report={report.report} inviteId={inviteId} dimensions={dimensions} />;
   if (report.status === 'failed') return <Failed row={report} inviteId={inviteId} canRetry={canRetry} onChanged={onChanged} />;
   return <InProgress row={report} inviteId={inviteId} canRetry={canRetry} onChanged={onChanged} />;
 }
@@ -130,7 +131,7 @@ function Failed({ row, inviteId, canRetry, onChanged }: { row: ReportRow; invite
 const HYGIENE_TONE: Record<SecretHygiene, Tone> = { green: 'green', amber: 'amber', red: 'red' };
 const ISOLATION_TONE: Record<Isolation, Tone> = { respected: 'green', violated: 'red' };
 
-function ReportView({ report, dimensions }: { report: Report; dimensions?: string[] }) {
+function ReportView({ report, inviteId, dimensions }: { report: Report; inviteId: string; dimensions?: string[] }) {
   const { evaluation } = report;
   // The dimensions it was scored on: its own rubric (names, weights, custom ones) when it has one; otherwise the
   // built-in rubric, limited to the campaign's dimensions. The overall score averages just those.
@@ -265,6 +266,8 @@ function ReportView({ report, dimensions }: { report: Report; dimensions?: strin
       <p className="text-xs text-muted-foreground">
         Written {formatDateTime(report.generatedAt)}
       </p>
+
+      <ReportChat inviteId={inviteId} />
     </div>
   );
 }

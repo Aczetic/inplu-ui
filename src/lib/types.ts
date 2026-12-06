@@ -268,3 +268,7 @@ export type EnhancedDimension = { name: string; measures: string; anchors: Dimen
 // best match first, each with a one-line reason; note: a sentence when nothing matched or the request couldn't be
 // applied (it can come with candidates too).
 export type AiFilterResult = { candidates: { id: string; reason: string }[]; note?: string };
+
+// GET/POST/DELETE /admin/invites/:id/chat (eval-backend docs/ACCOUNTS.md "Report chat"): the caller's own questions
+// about one candidate's report and the AI's answers, oldest first. Answers are plain text.
+export type ChatMessage = { id: string; role: 'user' | 'assistant'; content: string; createdAt: string };

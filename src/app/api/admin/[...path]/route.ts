@@ -31,6 +31,7 @@ const ALLOWED: Record<Method, RegExp[]> = {
     new RegExp(`^campaigns/${ID}$`), // one campaign
     new RegExp(`^campaigns/${UUID}/dimensions$`), // its rubric, in order (any member)
     /^rubric$/, // the account's rubric library: built-ins, then its own dimensions
+    new RegExp(`^invites/${UUID}/chat$`), // the caller's report chat about one candidate (any member)
   ],
   POST: [
     /^invites$/, // create an invite
@@ -46,6 +47,7 @@ const ALLOWED: Record<Method, RegExp[]> = {
     /^rubric\/dimensions$/, // add a dimension to the account's library
     /^rubric\/enhance$/, // the AI helper rewrites a draft dimension (any account; 20 an hour)
     new RegExp(`^campaigns/${UUID}/ai-filter$`), // "Ask AI": the campaign's candidates matching a request (any member)
+    new RegExp(`^invites/${UUID}/chat$`), // ask the report chat a question (any member; up to ~60 s)
   ],
   PATCH: [
     /^me$/, // the account's settings
@@ -58,13 +60,15 @@ const ALLOWED: Record<Method, RegExp[]> = {
     new RegExp(`^campaigns/${UUID}$`), // delete a campaign and everything in it (its owner or an admin)
     new RegExp(`^campaigns/${UUID}/dimensions/${UUID}$`), // remove a dimension from its rubric (owner or admin; at least 3 stay)
     new RegExp(`^rubric/dimensions/${UUID}$`), // delete one of the account's own library dimensions (campaigns keep their copy)
+    new RegExp(`^invites/${UUID}/chat$`), // "New chat": clear the caller's own thread
   ],
 };
 
-// The AI routes call an LLM on the backend: the AI filter runs a loop of up to 45 s, the rubric helper may ask twice.
+// The AI routes call an LLM on the backend: the AI filter runs a loop of up to 45 s, the rubric helper may ask twice,
+// the report chat answers within 60 s. Only their POSTs are slow.
 // They get a longer wait than the 15 s default, and the function may run that long (maxDuration, in seconds).
-const SLOW = [new RegExp(`^campaigns/${UUID}/ai-filter$`), /^rubric\/enhance$/];
-const SLOW_TIMEOUT_MS = 60_000;
+const SLOW = [new RegExp(`^campaigns/${UUID}/ai-filter$`), /^rubric\/enhance$/, new RegExp(`^invites/${UUID}/chat$`)];
+const SLOW_TIMEOUT_MS = 62_000; // a little over the backend's own 60 s, so its 502 arrives first
 export const maxDuration = 65;
 
 async function forward(request: NextRequest, method: Method, segments: string[]) {
@@ -88,7 +92,7 @@ async function forward(request: NextRequest, method: Method, segments: string[])
     body,
     userId: session.id,
     clientIp: clientIp(request),
-    timeoutMs: SLOW.some((pattern) => pattern.test(path)) ? SLOW_TIMEOUT_MS : undefined,
+    timeoutMs: method === 'POST' && SLOW.some((pattern) => pattern.test(path)) ? SLOW_TIMEOUT_MS : undefined,
   });
 
   const response = new NextResponse(await upstream.text(), {

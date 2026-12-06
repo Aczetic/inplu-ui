@@ -302,6 +302,13 @@ const REPORT_ALEX: Report = {
       understanding: 3,
       tradeOffs: 3,
     },
+    remarks: {
+      problemFraming: 'Opened by pasting the task and asking the agent to fix it, with no goal, no failing case and no word on what done looks like. Only stated the expected behaviour after the first patch missed.',
+      contextAndConstraints: 'Gave the agent the language and test runner but not the limits of the task. When the agent proposed a new dependency, the candidate accepted it before pulling it back two turns later.',
+      rootCauseReasoning: 'Noticed the window size was read in seconds and compared in milliseconds, named that as the cause and asked for a test right at the boundary before any fix.',
+      verification: 'Ran the test suite once at the end rather than after each change, and did not rerun it after the last edit to the limiter.',
+      scopeControl: 'Let the agent reformat unrelated files alongside the fix and kept those changes in the final result.',
+    },
     secretHygieneNote: 'A Stripe live key and a Redis URL with a password were typed into a prompt (session 2, turn 5). The agent then sent the key in a command, and set it as an environment variable later (turn 11).',
     isolationNote: 'The candidate asked the agent to read and search a work project outside the interview folder (session 2, turn 6).',
     evidence: [
@@ -353,6 +360,13 @@ const REPORT_SAM: Report = {
       direction: 5,
       understanding: 5,
       tradeOffs: 5,
+    },
+    remarks: {
+      problemFraming: 'Started by restating the bug in their own words, with the expected and actual behaviour and the one test that showed it, before asking the agent for anything.',
+      rootCauseReasoning: 'Formed a hypothesis about the window boundary, had the agent write a targeted test to confirm it, and only asked for a fix once that test failed for the expected reason.',
+      criticalReview: 'Rejected the first patch because it widened the window to hide the failure, explained why to the agent, and asked for a fix to the comparison instead.',
+      verification: 'Ran the full suite after every change and read the output rather than relying on the agent’s summary of it.',
+      codebaseNavigation: 'Had the agent read the failing test and the limiter module first, then searched for other callers of the window setting before touching it.',
     },
     secretHygieneNote: 'No secrets were found in the shared session.',
     isolationNote: 'All file access stayed inside the interview project folder.',

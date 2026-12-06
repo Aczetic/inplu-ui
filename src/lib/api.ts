@@ -16,6 +16,7 @@ import type {
   CampaignDimension,
   CampaignStatus,
   CandidateStatus,
+  ChatMessage,
   CreatedInvite,
   Decision,
   DecisionResult,
@@ -150,4 +151,15 @@ export const api = {
   // hour), 502 the AI failed or took too long, 503 not set up: the error's message says which. The mock's answer is
   // a keyword match on the scores, not AI.
   aiFilter: (campaignId: string, query: string): Promise<AiFilterResult> => source.aiFilter(campaignId, query),
+
+  // The report chat (eval-backend docs/ACCOUNTS.md "Report chat"; rules: src/lib/report-chat.ts). Any member of the
+  // campaign; each account sees only its own thread. 404 when not a member or the report isn't done.
+  // GET /admin/invites/:id/chat: the thread, oldest first.
+  listChat: (inviteId: string): Promise<ChatMessage[]> => source.listChat(inviteId),
+  // POST /admin/invites/:id/chat { message }: stores the question and returns the answer. Can take up to ~60 s.
+  // 429 too many (30 an hour), 502 the AI failed, 503 not set up: the error's message says which. The mock's
+  // answer is a fixed demo reply.
+  askChat: (inviteId: string, message: string): Promise<ChatMessage> => source.askChat(inviteId, message),
+  // DELETE /admin/invites/:id/chat: clears the caller's own thread ("New chat").
+  clearChat: (inviteId: string): Promise<{ ok: true }> => source.clearChat(inviteId),
 };

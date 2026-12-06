@@ -16,6 +16,7 @@
 
 import { checkAccountUpdate, checkInvitees, cleanInvitees } from '../account';
 import { checkAiFilterQuery } from '../ai-filter';
+import { checkChatMessage } from '../report-chat';
 import { EMAIL_NOT_SENT } from '../auth';
 import { asClosedReason, checkLimits } from '../campaign';
 import { ApiError } from '../mock/api';
@@ -34,6 +35,7 @@ import type {
   CampaignStatus,
   CandidateState,
   CandidateStatus,
+  ChatMessage,
   CreatedInvite,
   Decision,
   DecisionResult,
@@ -667,4 +669,33 @@ export async function aiFilter(campaignId: string, query: string): Promise<AiFil
     ? answer.candidates.filter((c): c is { id: string; reason: string } => typeof c?.id === 'string').map((c) => ({ id: c.id, reason: typeof c.reason === 'string' ? c.reason : '' }))
     : [];
   return { candidates, ...(typeof answer.note === 'string' && answer.note ? { note: answer.note } : {}) };
+}
+
+// The report chat: GET, POST and DELETE /admin/invites/:id/chat. The backend's 429/502/503 messages are plain
+// ("too many questions this hour"), so they're shown as sentences.
+const CHAT_MESSAGES: Record<number, Message> = {
+  400: 'That question wasn’t accepted. Ask in 1 to 1000 characters.',
+  404: 'This candidate wasn’t found, their report isn’t ready, or the campaign isn’t shared with you.',
+  429: backendSentence('Too many questions this hour. Try again later.'),
+  502: backendSentence('The AI couldn’t answer. Try again in a moment.'),
+  503: backendSentence('The report chat isn’t set up on this server.'),
+};
+
+export async function listChat(inviteId: string): Promise<ChatMessage[]> {
+  const answer = await call<{ messages?: ChatMessage[] }>('GET', `invites/${encodeURIComponent(inviteId)}/chat`, { messages: CHAT_MESSAGES });
+  return Array.isArray(answer.messages) ? answer.messages : [];
+}
+
+export async function askChat(inviteId: string, message: string): Promise<ChatMessage> {
+  const problem = checkChatMessage(message);
+  if (problem) throw new ApiError(400, problem);
+  const answer = await call<{ reply: ChatMessage }>('POST', `invites/${encodeURIComponent(inviteId)}/chat`, {
+    body: { message: message.trim() },
+    messages: CHAT_MESSAGES,
+  });
+  return answer.reply;
+}
+
+export function clearChat(inviteId: string): Promise<{ ok: true }> {
+  return call('DELETE', `invites/${encodeURIComponent(inviteId)}/chat`, { messages: CHAT_MESSAGES });
 }
