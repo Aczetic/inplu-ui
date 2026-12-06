@@ -9,7 +9,7 @@
 // were invited outside any campaign, so their reports use every dimension.
 
 import { DIMENSIONS, RUBRIC_VERSION } from '../rubric';
-import type { ActivityEvent, Campaign, Consent, EventKind, Report, ReportRow, SessionSummary, Stats } from '../types';
+import type { ActivityEvent, Campaign, Consent, EventKind, Report, ReportRow, SessionSummary, Stats, User } from '../types';
 
 export const LOADED_AT = Date.now();
 export const MINUTE = 60_000;
@@ -131,8 +131,12 @@ const openRow = (status: 'queued' | 'running' | 'failed', minutes: number, error
 });
 
 // ---------------------------------------------------------------------------------------------
-// Campaigns. The link, lock time and counts are worked out from the invites (see toCampaign in api.ts).
+// The signed-in account (GET /admin/me) and its campaigns. The link, lock time and counts are worked out
+// from the invites (see toCampaign in api.ts). One campaign was shared with this account by someone
+// else, so the demo shows both what owners and what viewers see.
 // ---------------------------------------------------------------------------------------------
+
+export const ME: User = { id: '6b1f0c2e-8d47-4a39-b5e2-0f9c3d7a1e64', email: 'hiring@acme.example', name: 'Acme Hiring', company: 'Acme' };
 
 export type MockCampaign = Omit<Campaign, 'link' | 'lockedAt' | 'counts'>;
 
@@ -155,6 +159,7 @@ export const CAMPAIGNS: MockCampaign[] = [
     dimensions: ALL_DIMENSIONS,
     status: 'open',
     createdAt: ago(16000),
+    access: 'owner',
   },
   {
     id: CAMPAIGN_ID.frontend,
@@ -164,6 +169,7 @@ export const CAMPAIGNS: MockCampaign[] = [
     dimensions: ALL_DIMENSIONS,
     status: 'open',
     createdAt: ago(20500),
+    access: 'owner',
   },
   {
     id: CAMPAIGN_ID.platform,
@@ -173,6 +179,7 @@ export const CAMPAIGNS: MockCampaign[] = [
     dimensions: ['rootCauseReasoning', 'criticalReview', 'verification', 'scopeControl', 'direction'],
     status: 'open',
     createdAt: ago(22000),
+    access: 'viewer', // shared with this account by its owner
   },
   {
     id: CAMPAIGN_ID.data,
@@ -182,6 +189,7 @@ export const CAMPAIGNS: MockCampaign[] = [
     dimensions: ALL_DIMENSIONS,
     status: 'closed',
     createdAt: ago(31000),
+    access: 'owner',
   },
 ];
 

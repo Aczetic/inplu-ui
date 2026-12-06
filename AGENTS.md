@@ -7,7 +7,7 @@ Read this, then `README.md`. The backend and its spec live in the `eval-backend`
 A Next.js 16 app with three parts:
 - **Public:** the landing page (`/`) and the candidates' downloads page (`/start?code=…`, then `/start/claude-code`).
 - **Recruiter dashboard:** `/dashboard/*`, with a sidebar.
-- **Sign-in:** `/login`: one shared password with live data, open with the mock.
+- **Sign-in:** `/login` and `/signup`: recruiter accounts with a code sent by email (live data), open with the mock; `/share/accept?token=…` for campaigns shared by email.
 
 All data comes from `src/lib/api.ts`: the in-memory mock in `src/lib/mock/` by default, or the real backend
 (`src/lib/live/`, through the `/api/admin` route handler) when `NEXT_PUBLIC_DATA_SOURCE=live`. See README.md
@@ -30,8 +30,8 @@ npm run lint
    - candidate stage and retry rule: `src/lib/stage.ts`
    - words for every API code (events, errors, secret rules, locations): `src/lib/wording.ts`
    - every data call: `src/lib/api.ts`
-   - mock or live data: `src/lib/live/mode.ts`; sign-in and the session cookie: `src/lib/live/session.ts`
-2. **Same shapes as the backend.** `src/lib/types.ts` mirrors the admin API. When the backend changes, change the types, the mock and `src/lib/live/api.ts` together. The admin key stays server-side: only `src/app/api/admin/[...path]/route.ts` reads it, and only the routes in its allowlist are forwarded.
+   - mock or live data: `src/lib/live/mode.ts`; the session cookie: `src/lib/live/session.ts`; sign-in calls, code rules and the `?next=` check: `src/lib/auth.ts`
+2. **Same shapes as the backend.** `src/lib/types.ts` mirrors the admin API. When the backend changes, change the types, the mock and `src/lib/live/api.ts` together. The admin key stays server-side: only `src/lib/live/backend.ts` reads it (for the route handlers in `src/app/api/`), and the admin route forwards only the routes in its allowlist, with the session's account id as `X-User-Id`. Every route handler first calls `rejectForeignRequest` (same-origin only; JSON for anything but GET), so the app's own POST and DELETE calls must send `Content-Type: application/json`; the visitor's IP goes to the backend as `X-Client-Ip` (from `X-Forwarded-For`), never a header the browser sent.
 3. **Recruiters never see prompts.** Show the analysis, scores, findings (masked previews only) and counts; never transcript text.
 4. **Plain, human copy.** No AI-sounding phrasing, no hype words (seamless, unlock, empower, leverage, delve, cutting-edge), no emoji. Privacy claims must match what the backend actually does (spec §1, §9, §11).
 5. **Theme tokens only.** Colours come from `globals.css` (neutral greys, plus `success`/`warning`/`danger`/`info` for meaning). Everything must work in light and dark, and at 390 px wide. Status is never shown by colour alone.
@@ -42,22 +42,24 @@ npm run lint
 ```
 src/app/(marketing)/      landing page and /start (candidate)
 src/app/(app)/dashboard/  recruiter dashboard (sidebar layout, pages)
-src/app/login/            sign-in (shared password with live data)
-src/app/api/              route handlers: session (sign-in/out), admin (proxy to the backend)
+src/app/login/, signup/   sign-in and sign-up (email, then the emailed code)
+src/app/share/accept/     a campaign shared by email: accept it, or sign in first
+src/app/api/              route handlers: auth (signup, code, verify), session (sign-out), admin (proxy to the backend)
 src/proxy.ts              with live data, requires a session for /dashboard and /api/admin
 src/components/ui/        shadcn components (generated; change only through the shadcn CLI)
-src/components/{marketing,dashboard,candidate,campaigns}/  page components
+src/components/{marketing,dashboard,candidate,campaigns,auth}/  page components
 src/lib/                  brand, types, rubric, stage, wording, api, mock/, live/
 legacy/                   the previous plain-HTML UI, kept for reference
 ```
 
 ## Known gaps
 
-- **Auth is one shared password.** With live data, `/login` checks `DASHBOARD_PASSWORD` and sets a signed cookie; there are no per-recruiter accounts, no sign-in rate limit, and the sidebar's account name is a placeholder. Per-recruiter accounts come later. With the mock, there is no sign-in at all.
+- **Accounts follow eval-backend `docs/ACCOUNTS.md`.** With live data, `/login` and `/signup` ask the backend to email a 6-digit code; `/api/auth/verify` sets a signed cookie with the account id and email (7 days). The backend owns the code rules (10 minutes, resend after 2, 5 tries) and rate limits. Sessions can't be revoked one by one: changing `SESSION_SECRET` signs everyone out. With the mock, there is no sign-in: the forms accept any code, and every call acts for a demo account.
+- **Every live invite is in a campaign.** With live data an account sees only the invites inside its campaigns, so the Invites page requires an open campaign (the mock also offers "No campaign"). A 401 from the backend (unknown or unverified account) clears the session cookie and sends the page to `/login`.
 - **Mock is the default.** Live data needs the env vars in `.env.example`; production switches once the backend is deployed.
 - **No resend.** The backend has no resend-invite endpoint, so "Resend invite" says it isn't available with live data.
 - **Old reports.** The backend scores rubric v2 (the same nine ids as `src/lib/rubric.ts`). Reports made before that hold v1 scores, which show as "not scored".
-- **Campaigns are mock only.** A campaign is one opening with its own link and chosen rubric dimensions (`Campaign` in `src/lib/types.ts`). The backend adds them later with the same shape; until then the live API answers 501, and `/start` doesn't read the campaign link's `?c=` yet.
+- **Campaign links.** A campaign is one opening with its own link and chosen rubric dimensions (`Campaign` in `src/lib/types.ts`); campaigns are live, but `/start` doesn't read the campaign link's `?c=` yet.
 - **Invite emails** (Brevo) aren't sent yet.
 - **Plugin download** comes from the backend (`NEXT_PUBLIC_API_URL` + `/downloads/inplu-plugin.zip`); the plugin's source lives in the backend repo (`plugin/`).
 

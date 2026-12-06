@@ -8,10 +8,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { FadeIn, HoverLift, StaggerItem, StaggerList } from '@/components/dashboard/motion';
 import { EmptyState, PageHeader, Panel } from '@/components/dashboard/page-header';
 import { useCampaigns } from '@/components/dashboard/use-data';
-import { LIVE_DATA } from '@/lib/live/mode';
 import { plural } from '@/lib/stage';
 import { formatDate } from '@/lib/wording';
-import { CAMPAIGNS_LIVE_NOTE, CampaignCounts, CampaignStatusBadge, dimensionsLabel } from './campaign-parts';
+import { CampaignCounts, CampaignStatusBadge, dimensionsLabel, SHARED_WITH_YOU } from './campaign-parts';
 
 export function CampaignsList() {
   const { campaigns, loading, error } = useCampaigns();
@@ -49,7 +48,7 @@ export function CampaignsList() {
       ) : error ? (
         <Panel>
           <EmptyState icon={<AlertTriangle />} title="Campaigns couldn't be loaded">
-            {LIVE_DATA ? CAMPAIGNS_LIVE_NOTE : 'Check your connection and try again.'}
+            Check your connection and try again.
           </EmptyState>
         </Panel>
       ) : campaigns.length === 0 ? (
@@ -80,7 +79,10 @@ export function CampaignsList() {
                     <CampaignStatusBadge status={c.status} />
                   </div>
                   <CampaignCounts counts={c.counts} />
-                  <p className="mt-auto text-xs text-muted-foreground">Created {formatDate(c.createdAt)}</p>
+                  <p className="mt-auto text-xs text-muted-foreground">
+                    Created {formatDate(c.createdAt)}
+                    {c.access === 'viewer' && ` · ${SHARED_WITH_YOU}`}
+                  </p>
                 </Link>
               </HoverLift>
             </StaggerItem>

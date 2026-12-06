@@ -27,13 +27,23 @@ import {
   SidebarRail,
   useSidebar,
 } from '@/components/ui/sidebar';
+import { Skeleton } from '@/components/ui/skeleton';
+import { signOut } from '@/lib/auth';
 import { PRODUCT_NAME } from '@/lib/brand';
 import { inviteStage } from '@/lib/stage';
 import { activeNav, NAV } from './nav';
-import { useInvites } from './use-data';
+import { useInvites, useMe } from './use-data';
 import { WordmarkGlyph } from './wordmark';
 
-const ACCOUNT = { name: 'Acme Hiring', email: 'hiring@acme.example' };
+// "Ana Lima" -> "AL"; falls back to the email's first letter.
+function initials(name: string, email: string) {
+  const letters = name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]);
+  return (letters.join('') || email[0] || '?').toUpperCase();
+}
 
 function NavLinks({ activeHref }: { activeHref?: string }) {
   const { setOpenMobile } = useSidebar();
@@ -72,14 +82,30 @@ function ActiveNavLinks() {
 function UserMenu() {
   const { isMobile } = useSidebar();
   const router = useRouter();
+  const { me, loading } = useMe();
 
   // Clears the session cookie (nothing to clear with the mock), then goes to /login. refresh() drops
   // the dashboard pages the router kept, so Back can't show them without signing in again.
-  async function signOut() {
-    await fetch('/api/session', { method: 'DELETE' }).catch(() => null);
+  async function onSignOut() {
+    await signOut();
     router.replace('/login');
     router.refresh();
   }
+
+  // The account's name and email; placeholders while they load (or if they couldn't be loaded).
+  const who = me ? (
+    <>
+      <span className="truncate font-medium">{me.name || me.email}</span>
+      <span className="truncate text-xs text-muted-foreground">{me.name ? me.email : me.company}</span>
+    </>
+  ) : loading ? (
+    <>
+      <Skeleton className="h-3.5 w-24" />
+      <Skeleton className="mt-1 h-3 w-32" />
+    </>
+  ) : (
+    <span className="truncate font-medium">Your account</span>
+  );
 
   return (
     <SidebarMenu>
@@ -88,28 +114,30 @@ function UserMenu() {
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton size="lg" className="data-[state=open]:bg-sidebar-accent">
               <Avatar className="size-8 rounded-lg">
-                <AvatarFallback className="rounded-lg bg-sidebar-accent text-xs font-medium">AH</AvatarFallback>
+                <AvatarFallback className="rounded-lg bg-sidebar-accent text-xs font-medium">{me ? initials(me.name, me.email) : ''}</AvatarFallback>
               </Avatar>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">{ACCOUNT.name}</span>
-                <span className="truncate text-xs text-muted-foreground">{ACCOUNT.email}</span>
-              </div>
+              <div className="grid flex-1 text-left text-sm leading-tight">{who}</div>
               <ChevronsUpDown className="ml-auto size-4 text-muted-foreground" />
             </SidebarMenuButton>
           </DropdownMenuTrigger>
           <DropdownMenuContent className="min-w-56" side={isMobile ? 'top' : 'right'} align="end" sideOffset={6}>
-            <DropdownMenuLabel className="font-normal">
-              <div className="text-sm font-medium">{ACCOUNT.name}</div>
-              <div className="text-xs text-muted-foreground">{ACCOUNT.email}</div>
-            </DropdownMenuLabel>
-            <DropdownMenuSeparator />
+            {me && (
+              <>
+                <DropdownMenuLabel className="font-normal">
+                  <div className="truncate text-sm font-medium">{me.name || me.email}</div>
+                  <div className="truncate text-xs text-muted-foreground">{me.email}</div>
+                  {me.company && <div className="truncate text-xs text-muted-foreground">{me.company}</div>}
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+              </>
+            )}
             <DropdownMenuItem asChild>
               <Link href="/dashboard/settings">
                 <Settings />
                 Settings
               </Link>
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={signOut}>
+            <DropdownMenuItem onSelect={onSignOut}>
               <LogOut />
               Sign out
             </DropdownMenuItem>

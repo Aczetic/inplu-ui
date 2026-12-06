@@ -2,11 +2,14 @@
 
 // One campaign: its careers-page link, open/close, its candidates ranked by overall score, and the
 // rubric it is scored on. Candidates with a report come first, best first; the rest follow by stage.
-import { AlertTriangle, ArrowLeft, BriefcaseBusiness, Info, Loader2, Lock, LockOpen } from 'lucide-react';
+// Owners can also share it with colleagues and close or reopen it; viewers (it was shared with them) only look.
+import { AlertTriangle, ArrowLeft, BriefcaseBusiness, Info, Loader2, Lock, LockOpen, Send } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CopyButton } from '@/components/dashboard/copy-button';
 import { FadeIn, StaggerItem, StaggerList } from '@/components/dashboard/motion';
@@ -14,11 +17,10 @@ import { EmptyState, Panel } from '@/components/dashboard/page-header';
 import { displayName, HygieneBadge, IsolationBadge, Score, StageBadge } from '@/components/dashboard/status';
 import { invalidate, useCampaign, useInvites } from '@/components/dashboard/use-data';
 import { api } from '@/lib/api';
-import { LIVE_DATA } from '@/lib/live/mode';
 import { inviteStage, plural, type Stage } from '@/lib/stage';
 import type { Campaign, InviteRow } from '@/lib/types';
 import { formatDate } from '@/lib/wording';
-import { CAMPAIGNS_LIVE_NOTE, CampaignCounts, CampaignRubric, CampaignStatusBadge, dimensionsLabel } from './campaign-parts';
+import { CampaignCounts, CampaignRubric, CampaignStatusBadge, dimensionsLabel, SHARED_WITH_YOU } from './campaign-parts';
 
 type Row = { inv: InviteRow; stage: Stage; score: number | null; rank?: number };
 
@@ -55,8 +57,7 @@ export function CampaignView({ id }: { id: string }) {
         className="py-24"
       >
         <p>
-          {!error && 'The link may be old, or the campaign was removed.'}
-          {error && (LIVE_DATA ? CAMPAIGNS_LIVE_NOTE : 'Check your connection and try again.')}
+          {error ? 'Check your connection and try again.' : 'The link may be old, the campaign was removed, or it isn’t shared with you.'}
         </p>
         <Button asChild variant="outline" size="sm" className="mt-4">
           <Link href="/dashboard/campaigns">
@@ -74,6 +75,7 @@ export function CampaignView({ id }: { id: string }) {
 function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; invites: InviteRow[]; invitesLoading: boolean }) {
   const [busy, setBusy] = useState(false);
   const closed = campaign.status === 'closed';
+  const owner = campaign.access === 'owner';
   // The link is stored relative; show it in full so it can go straight onto a careers page.
   // Safe to read window here: this only renders in the browser, once the campaign has loaded.
   const fullLink = typeof window === 'undefined' ? campaign.link : `${window.location.origin}${campaign.link}`;
@@ -109,12 +111,15 @@ function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; inv
             </div>
             <p className="text-sm text-muted-foreground">
               {campaign.role} · {dimensionsLabel(campaign)} · Created {formatDate(campaign.createdAt)}
+              {!owner && ` · ${SHARED_WITH_YOU}`}
             </p>
           </div>
-          <Button size="sm" variant="outline" className="self-start" onClick={toggle} disabled={busy}>
-            {busy ? <Loader2 className="animate-spin" aria-hidden /> : closed ? <LockOpen aria-hidden /> : <Lock aria-hidden />}
-            {closed ? 'Reopen campaign' : 'Close campaign'}
-          </Button>
+          {owner && (
+            <Button size="sm" variant="outline" className="self-start" onClick={toggle} disabled={busy}>
+              {busy ? <Loader2 className="animate-spin" aria-hidden /> : closed ? <LockOpen aria-hidden /> : <Lock aria-hidden />}
+              {closed ? 'Reopen campaign' : 'Close campaign'}
+            </Button>
+          )}
         </div>
       </header>
 
@@ -183,19 +188,73 @@ function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; inv
           )}
         </Panel>
 
-        <Panel
-          title="Rubric"
-          action={
-            <Link href="/dashboard/rubric" className="text-xs text-muted-foreground hover:text-foreground">
-              What each one means
-            </Link>
-          }
-          bodyClassName="p-4"
-        >
-          <CampaignRubric campaign={campaign} />
-        </Panel>
+        <div className="min-w-0 space-y-6">
+          {owner && <SharePanel campaignId={campaign.id} />}
+          <Panel
+            title="Rubric"
+            action={
+              <Link href="/dashboard/rubric" className="text-xs text-muted-foreground hover:text-foreground">
+                What each one means
+              </Link>
+            }
+            bodyClassName="p-4"
+          >
+            <CampaignRubric campaign={campaign} />
+          </Panel>
+        </div>
       </div>
     </FadeIn>
+  );
+}
+
+// Owners only: email a colleague a link that adds this campaign to their account as a viewer.
+function SharePanel({ campaignId }: { campaignId: string }) {
+  const [email, setEmail] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function share(e: React.FormEvent) {
+    e.preventDefault();
+    const address = email.trim();
+    if (!address) return;
+    setBusy(true);
+    try {
+      await api.shareCampaign(campaignId, address);
+      toast.success(`Sent an invite to ${address}`, { description: 'The link in it works for 7 days.' });
+      setEmail('');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "The invite couldn't be sent. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Panel title="Share with your team" bodyClassName="p-4">
+      <form onSubmit={share} className="space-y-2" noValidate>
+        <Label htmlFor="share-email" className="sr-only">
+          Colleague&apos;s email
+        </Label>
+        <div className="flex gap-2">
+          <Input
+            id="share-email"
+            type="email"
+            autoComplete="off"
+            placeholder="name@company.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className="min-w-0 flex-1"
+            aria-describedby="share-help"
+          />
+          <Button type="submit" size="sm" className="h-8 shrink-0" disabled={busy || !email.trim()}>
+            {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Send aria-hidden />}
+            Share
+          </Button>
+        </div>
+        <p id="share-help" className="text-xs text-muted-foreground">
+          They get an email with a link. Once they sign in with that address, they can see the candidates and reports.
+        </p>
+      </form>
+    </Panel>
   );
 }
 

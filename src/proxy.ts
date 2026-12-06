@@ -1,14 +1,16 @@
 // Runs before every dashboard page and admin API call (Next.js 16 calls middleware "proxy").
 // With live data, both need a valid session cookie (src/lib/live/session.ts): pages redirect to
-// /login?next=…, API calls get 401. With the mock (the default), everything stays open for demos.
+// /login?next=…, API calls get 401. Sign-in and sign-up (/login, /signup, /api/auth/*) and share links
+// (/share/accept) stay public; they aren't in the matcher. With the mock (the default), everything stays
+// open for demos.
 
 import { NextResponse, type NextRequest } from 'next/server';
 import { LIVE_DATA } from '@/lib/live/mode';
-import { SESSION_COOKIE, verifySessionToken } from '@/lib/live/session';
+import { readSession, SESSION_COOKIE } from '@/lib/live/session';
 
 export async function proxy(request: NextRequest) {
   if (!LIVE_DATA) return NextResponse.next();
-  if (await verifySessionToken(request.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
+  if (await readSession(request.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
 
   const { pathname, search } = request.nextUrl;
   if (pathname.startsWith('/api/')) {

@@ -6,7 +6,10 @@
 // - candidateEmail and role can be null in the backend; the UI gets '' instead.
 // - list rows' report has null verdicts until done, and `scores` instead of `overall`.
 // - GET /admin/invites/:id has no openedAt, acceptedAt or lastActivityAt; they come from the list row.
+// - campaignId is null outside a campaign; the UI leaves it out instead.
+// Campaigns already have the UI's shape, including `access` (owner or viewer).
 
+import { EMAIL_NOT_SENT } from '../auth';
 import { ApiError } from '../mock/api';
 import { overallScore, type DimensionId } from '../rubric';
 import type {
@@ -21,6 +24,7 @@ import type {
   ReportRow,
   ReportStatus,
   SecretHygiene,
+  User,
 } from '../types';
 
 // ---------------------------------------------------------------------------------------------
@@ -32,6 +36,7 @@ import type {
 const STATUS_TEXT: Record<number, string> = {
   400: 'Something in the request wasn’t accepted. Check it and try again.',
   401: 'Your session has ended. Sign in again.',
+  403: 'Only the campaign’s owner can do that.',
   404: 'Not found.',
   409: 'That can’t be done right now.',
   429: 'Too many requests. Wait a minute and try again.',
@@ -41,7 +46,8 @@ const STATUS_TEXT: Record<number, string> = {
 async function call<T>(method: 'GET' | 'POST', path: string, options: { body?: unknown; messages?: Record<number, string> } = {}): Promise<T> {
   const res = await fetch(`/api/admin/${path}`, {
     method,
-    headers: options.body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    // Always JSON on a POST, even without a body: the route handler refuses anything else.
+    headers: method === 'POST' ? { 'Content-Type': 'application/json' } : undefined,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     cache: 'no-store',
   });
@@ -72,9 +78,10 @@ async function callOrNull<T>(path: string): Promise<T | null> {
 // Backend shapes, where they differ from src/lib/types.ts
 // ---------------------------------------------------------------------------------------------
 
-type BackendInviteRow = Omit<InviteRow, 'candidateEmail' | 'role' | 'report'> & {
+type BackendInviteRow = Omit<InviteRow, 'candidateEmail' | 'role' | 'report' | 'campaignId'> & {
   candidateEmail: string | null;
   role: string | null;
+  campaignId?: string | null;
   report: {
     status: ReportStatus;
     secretHygiene: SecretHygiene | null;
@@ -99,7 +106,7 @@ function toInviteRow(row: BackendInviteRow): InviteRow {
     const overall = row.report.scores ? overallScore(row.report.scores) : null;
     if (overall !== null) report.overall = overall;
   }
-  return { ...row, candidateEmail: row.candidateEmail ?? '', role: row.role ?? '', report };
+  return { ...row, candidateEmail: row.candidateEmail ?? '', role: row.role ?? '', report, campaignId: row.campaignId ?? undefined };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -148,18 +155,25 @@ export async function getReport(inviteId: string): Promise<ReportRow | null> {
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // POST /admin/invites, once per email, one after another. Returns the new rows from a fresh list.
-export async function createInvites(input: { emails: string[]; role: string }): Promise<InviteRow[]> {
+// campaignId puts the invites in that campaign: required here (the account only sees invites inside its
+// campaigns), and it must be an open campaign the account can see (404 otherwise, 409 when closed).
+export async function createInvites(input: { emails: string[]; role: string; campaignId?: string }): Promise<InviteRow[]> {
   const role = input.role.trim();
   const emails = [...new Set(input.emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
   if (!role) throw new ApiError(400, 'Enter the role.');
   if (emails.length === 0) throw new ApiError(400, 'Enter at least one email address.');
   const bad = emails.find((e) => !EMAIL_PATTERN.test(e));
   if (bad) throw new ApiError(400, `${bad} isn't a valid email address.`);
+  // A recruiter sees only invites inside their campaigns, so with live data every invite needs one.
+  if (!input.campaignId) throw new ApiError(400, 'Choose the campaign these candidates are applying to.');
 
   const createdIds: string[] = [];
   for (const email of emails) {
     try {
-      const created = await call<{ id: string; code: string; expiresAt: string }>('POST', 'invites', { body: { candidateEmail: email, role } });
+      const created = await call<{ id: string; code: string; expiresAt: string }>('POST', 'invites', {
+        messages: { 404: 'That campaign wasn’t found.', 409: 'That campaign is closed. Reopen it to invite candidates.' },
+        body: { candidateEmail: email, role, ...(input.campaignId ? { campaignId: input.campaignId } : {}) },
+      });
       createdIds.push(created.id);
     } catch (err) {
       // Some invites may already exist; say so, so nobody sends them twice.
@@ -193,26 +207,60 @@ export async function resendInvite(id: string): Promise<{ ok: true }> {
   throw new ApiError(501, 'Resending invites isn’t available yet.');
 }
 
-// Campaigns aren't in the backend yet, so these always fail with a plain message. The backend adds them
-// later with the shapes in src/lib/types.ts.
-const NO_CAMPAIGNS = 'Campaigns aren’t connected yet.';
+// GET /admin/me: the signed-in account.
+export async function getMe(): Promise<User> {
+  const { user } = await call<{ user: User }>('GET', 'me');
+  return user;
+}
 
+// GET /admin/campaigns: the account's campaigns (its own and those shared with it), newest first.
 export async function listCampaigns(): Promise<Campaign[]> {
-  throw new ApiError(501, NO_CAMPAIGNS);
+  return call<Campaign[]>('GET', 'campaigns');
 }
 
+// GET /admin/campaigns/:id (null for an unknown id, or one the account isn't a member of: both 404)
 export async function getCampaign(id: string): Promise<Campaign | null> {
-  void id; // same signature as the mock
-  throw new ApiError(501, NO_CAMPAIGNS);
+  return callOrNull<Campaign>(`campaigns/${encodeURIComponent(id)}`);
 }
 
+// POST /admin/campaigns: 201 with the new campaign; the account becomes its owner.
 export async function createCampaign(input: NewCampaign): Promise<Campaign> {
-  void input;
-  throw new ApiError(501, NO_CAMPAIGNS);
+  return call<Campaign>('POST', 'campaigns', {
+    body: { name: input.name.trim(), role: input.role.trim(), candidateText: input.candidateText.trim(), dimensions: input.dimensions },
+  });
 }
 
+// POST /admin/campaigns/:id/status (owner only): the updated campaign.
 export async function setCampaignStatus(id: string, status: CampaignStatus): Promise<Campaign> {
-  void id;
-  void status;
-  throw new ApiError(501, NO_CAMPAIGNS);
+  return call<Campaign>('POST', `campaigns/${encodeURIComponent(id)}/status`, {
+    body: { status },
+    messages: { 403: 'Only the campaign’s owner can open or close it.', 404: 'No campaign with this id.' },
+  });
+}
+
+// POST /admin/campaigns/:id/share (owner only): the backend emails a link to /share/accept?token=….
+export async function shareCampaign(id: string, email: string): Promise<{ ok: true }> {
+  const address = email.trim().toLowerCase();
+  if (!EMAIL_PATTERN.test(address)) throw new ApiError(400, 'Enter a valid email address.');
+  return call('POST', `campaigns/${encodeURIComponent(id)}/share`, {
+    body: { email: address },
+    messages: {
+      400: 'That email address wasn’t accepted. Check it and try again.',
+      403: 'Only the campaign’s owner can share it.',
+      404: 'No campaign with this id.',
+      502: EMAIL_NOT_SENT,
+      503: EMAIL_NOT_SENT,
+    },
+  });
+}
+
+// POST /admin/shares/accept: adds the shared campaign to the account. 400 when the link is expired,
+// already used, or was sent to a different email address (the backend doesn't say which).
+export async function acceptShare(token: string): Promise<{ campaignId: string }> {
+  return call('POST', 'shares/accept', {
+    body: { token },
+    messages: {
+      400: 'This link has expired, was already used, or was sent to a different email address. Ask the person who shared the campaign to send it again.',
+    },
+  });
 }

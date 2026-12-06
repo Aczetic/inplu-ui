@@ -1,16 +1,21 @@
-// The dashboard's sign-in: one shared password (DASHBOARD_PASSWORD) and a signed session cookie.
-// Server-only: used by the session route (/api/session), the admin route (/api/admin) and src/proxy.ts.
+// The dashboard's session: a signed cookie that says which recruiter account is signed in.
+// Server-only: set by /api/auth/verify, cleared by /api/session, read by src/proxy.ts and the admin route
+// (/api/admin), which sends the account id to the backend as X-User-Id (eval-backend docs/ACCOUNTS.md).
 // Uses Web Crypto only, so it runs in the proxy as well as in route handlers.
 //
-// The cookie holds "<expiry ms>.<signature>", where the signature is HMAC-SHA256 of the expiry with
-// SESSION_SECRET. Nothing else is stored: there are no accounts yet, so a valid cookie just means
-// "someone who knew the password signed in less than 7 days ago".
+// The cookie holds "<payload>.<signature>": the payload is { id, email, exp } as base64url JSON, and the
+// signature is HMAC-SHA256 of the payload with SESSION_SECRET. Anyone can read the payload, but nobody
+// without the secret can change it or make a new one.
 
 export const SESSION_COOKIE = 'inplu_session';
 export const SESSION_DAYS = 7;
 const SESSION_MS = SESSION_DAYS * 24 * 60 * 60 * 1000;
 
+// The signed-in account, as stored in the cookie. `expires` is in ms since 1970.
+export type Session = { id: string; email: string; expires: number };
+
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
 
 // SESSION_SECRET must be long enough to resist guessing; a short one counts as not set.
 function sessionSecret(): string | null {
@@ -18,16 +23,17 @@ function sessionSecret(): string | null {
   return secret && secret.length >= 32 ? secret : null;
 }
 
-// Both values needed to sign in are set (the routes answer 503 otherwise).
+// Sessions can be signed (the auth routes answer 503 otherwise).
 export function sessionConfigured(): boolean {
-  return Boolean(process.env.DASHBOARD_PASSWORD) && sessionSecret() !== null;
+  return sessionSecret() !== null;
 }
 
 function hmacKey(secret: string) {
   return crypto.subtle.importKey('raw', encoder.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 }
 
-const toBase64Url = (bytes: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const toBase64Url = (bytes: ArrayBuffer | Uint8Array) =>
+  btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
   try {
@@ -38,37 +44,37 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
   }
 }
 
-// True when `given` is the dashboard password. Compares SHA-256 digests byte by byte without stopping
-// early, so the time taken doesn't reveal how much of the password was right.
-export async function passwordMatches(given: string): Promise<boolean> {
-  const expected = process.env.DASHBOARD_PASSWORD;
-  if (!expected) return false;
-  const [a, b] = await Promise.all([crypto.subtle.digest('SHA-256', encoder.encode(given)), crypto.subtle.digest('SHA-256', encoder.encode(expected))]);
-  const x = new Uint8Array(a);
-  const y = new Uint8Array(b);
-  let diff = 0;
-  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
-  return diff === 0;
-}
-
-// A new session token, valid for SESSION_DAYS. Call only when sessionConfigured() is true.
-export async function createSessionToken(): Promise<string> {
+// A new session token for this account, valid for SESSION_DAYS. Call only when sessionConfigured() is true.
+export async function createSessionToken(user: { id: string; email: string }): Promise<string> {
   const secret = sessionSecret();
   if (!secret) throw new Error('SESSION_SECRET is not set');
-  const expires = String(Date.now() + SESSION_MS);
-  const signature = await crypto.subtle.sign('HMAC', await hmacKey(secret), encoder.encode(expires));
-  return `${expires}.${toBase64Url(signature)}`;
+  const payload = toBase64Url(encoder.encode(JSON.stringify({ id: user.id, email: user.email, exp: Date.now() + SESSION_MS })));
+  const signature = await crypto.subtle.sign('HMAC', await hmacKey(secret), encoder.encode(payload));
+  return `${payload}.${toBase64Url(signature)}`;
 }
 
-// True for a token we signed that hasn't expired. crypto.subtle.verify compares in constant time.
-export async function verifySessionToken(token: string | undefined): Promise<boolean> {
+// The account in a token we signed that hasn't expired; null for anything else (missing, changed,
+// expired, or signed with another secret). crypto.subtle.verify compares in constant time.
+export async function readSession(token: string | undefined): Promise<Session | null> {
   const secret = sessionSecret();
-  if (!secret || !token) return false;
-  const [expires, signature] = token.split('.');
-  if (!/^\d{13}$/.test(expires ?? '') || Number(expires) <= Date.now()) return false;
-  const bytes = fromBase64Url(signature ?? '');
-  if (!bytes) return false;
-  return crypto.subtle.verify('HMAC', await hmacKey(secret), bytes, encoder.encode(expires));
+  if (!secret || !token) return null;
+  const [payload, signature] = token.split('.');
+  const signatureBytes = fromBase64Url(signature ?? '');
+  if (!payload || !signatureBytes) return null;
+  if (!(await crypto.subtle.verify('HMAC', await hmacKey(secret), signatureBytes, encoder.encode(payload)))) return null;
+
+  // Signed by us, so the shape is ours; check it anyway rather than trust a cast.
+  const bytes = fromBase64Url(payload);
+  if (!bytes) return null;
+  try {
+    const data: unknown = JSON.parse(decoder.decode(bytes));
+    if (typeof data !== 'object' || data === null) return null;
+    const { id, email, exp } = data as Record<string, unknown>;
+    if (typeof id !== 'string' || typeof email !== 'string' || typeof exp !== 'number' || exp <= Date.now()) return null;
+    return { id, email, expires: exp };
+  } catch {
+    return null;
+  }
 }
 
 // Cookie settings shared by sign-in and sign-out. Secure only in production, so it also works on

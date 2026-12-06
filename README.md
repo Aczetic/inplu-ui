@@ -8,7 +8,8 @@ personal details and scores the work; recruiters see the analysis, never the pro
 |---|---|---|
 | Landing | `/` | Recruiters evaluating the product |
 | Start page | `/start?code=INV-XXXX-XXXX` | Candidates, from the invite email: install steps and download |
-| Sign-in | `/login` | Recruiters: one shared team password with live data, open with the mock |
+| Sign-in | `/login`, `/signup` | Recruiters: an account per person, signed in with a code sent by email (live data); open with the mock |
+| Shared campaign | `/share/accept?token=…` | Recruiters a campaign was shared with, from the email |
 | Dashboard | `/dashboard` | Overview, Campaigns, Candidates, candidate report, Invites, Activity, Rubric, Settings |
 
 ## Run
@@ -36,19 +37,34 @@ Everything goes through `src/lib/api.ts`, which uses one of two sources:
 - **Mock (default):** an in-memory mock (`src/lib/mock/`) with the same shapes as the backend admin API
   (eval-backend `docs/ARCHITECTURE.md` §7.2, §7.3, §10.5). No sign-in; good for demos.
 - **Live:** with `NEXT_PUBLIC_DATA_SOURCE=live`, calls go to `/api/admin/…`, a route handler that forwards
-  a fixed list of admin routes to the backend and adds `X-Admin-Key` on the server, so the key never
-  reaches the browser. `src/lib/live/api.ts` adapts the backend's shapes where they differ.
+  a fixed list of admin routes to the backend and adds `X-Admin-Key` and the signed-in account's
+  `X-User-Id` on the server, so the key never reaches the browser. `src/lib/live/api.ts` adapts the
+  backend's shapes where they differ.
 
-With live data, `/dashboard` and `/api/admin` need a session: recruiters sign in at `/login` with the shared
-`DASHBOARD_PASSWORD`, which sets a signed, httpOnly cookie for 7 days (`src/lib/live/session.ts`, checked by
-`src/proxy.ts` and again by the admin route). Sign out from the user menu in the sidebar.
+### Accounts and sign-in (live data)
+
+Each recruiter has an account (eval-backend `docs/ACCOUNTS.md`). There are no passwords:
+
+1. `/signup` (name, work email, company) or `/login` (email) asks the backend to email a 6-digit code
+   (`/api/auth/signup`, `/api/auth/code`). The code is valid for 10 minutes; a new one can be asked for
+   after 2 minutes, and it replaces the earlier one. The sign-in form answers the same whether or not
+   an address has an account.
+2. Entering the code (`/api/auth/verify`) sets a signed, httpOnly cookie with the account's id and email
+   for 7 days (`src/lib/live/session.ts`), then opens `?next=` or `/dashboard`.
+3. `src/proxy.ts` requires that cookie for `/dashboard` and `/api/admin`, and the admin route sends the
+   account id to the backend, which shows each account only its own campaigns and those shared with it.
+4. The route handlers accept requests only from this site (Origin check) and only as JSON, and pass the
+   visitor's IP (`X-Forwarded-For`) to the backend as `X-Client-Ip` for its per-IP rate limits.
+5. On a campaign page, its owner can share it by email; the link (`/share/accept?token=…`) adds it to the
+   colleague's account once they sign in or sign up with that address. Sign out from the user menu.
 
 ### Run on the real backend locally
 
 1. Start eval-backend (see its README); it listens on port 4000 by default.
 2. Copy `.env.example` to `.env.local` and fill it in: `BACKEND_URL=http://localhost:4000`, the backend's
-   `ADMIN_API_KEY`, a password of your choice, and `SESSION_SECRET` from `openssl rand -hex 32`.
-3. `npm run dev`, open http://localhost:3000/dashboard and sign in with the password.
+   `ADMIN_API_KEY`, and `SESSION_SECRET` from `openssl rand -hex 32`.
+3. `npm run dev`, open http://localhost:3000/signup and create an account. The code arrives by email
+   only when the backend has `BREVO_API_KEY`; without it, the backend keeps emails in memory for its tests.
 
 ### Vercel
 
@@ -58,10 +74,11 @@ Set these in Project Settings > Environment Variables, then redeploy:
 |---|---|
 | `NEXT_PUBLIC_DATA_SOURCE` | `live` (read at build time, so changing it needs a redeploy) |
 | `BACKEND_URL` | the deployed backend's base URL, e.g. `https://api.example.com` |
-| `ADMIN_API_KEY` | the backend's admin key |
-| `DASHBOARD_PASSWORD` | the team's shared password |
+| `ADMIN_API_KEY` | the backend's admin key (server-only) |
 | `SESSION_SECRET` | 32+ random characters; changing it signs everyone out |
 | `NEXT_PUBLIC_API_URL` | the backend's public URL, for the plugin download link (read at build time) |
+
+On the backend, set `APP_URL` to this site's address, so the links in share emails open here.
 
 Leave `NEXT_PUBLIC_DATA_SOURCE` unset (for example on preview deployments) to keep the mock.
 
@@ -72,8 +89,7 @@ so the rubric can change without UI work.
 
 The app runs on mock data by default and on the real backend with the variables above. The next steps, in order:
 1. Deploy the backend and switch production to live data.
-2. Per-recruiter accounts instead of the shared password.
-3. Invite emails through Brevo, with a link to `/start?code=…`, and a resend endpoint.
-4. Publish the plugin under the `PLUGIN` names in `src/lib/brand.ts`.
+2. Invite emails through Brevo, with a link to `/start?code=…`, and a resend endpoint.
+3. Publish the plugin under the `PLUGIN` names in `src/lib/brand.ts`.
 
 `legacy/` holds the previous plain-HTML version for reference. Coding agents: see `AGENTS.md`.

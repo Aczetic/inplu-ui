@@ -11,10 +11,12 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, Di
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { api } from '@/lib/api';
+import { LIVE_DATA } from '@/lib/live/mode';
 import { inviteStage, plural } from '@/lib/stage';
 import type { InviteRow } from '@/lib/types';
 import { formatDateTime, timeAgo } from '@/lib/wording';
@@ -23,9 +25,13 @@ import { checkEntries, parseCsv, parseText, type Checked, type Entry } from './i
 import { FadeIn, StaggerItem, StaggerList } from './motion';
 import { EmptyState, PageHeader, Panel } from './page-header';
 import { displayName, StageBadge, StatusBadge } from './status';
-import { invalidate, useInvites } from './use-data';
+import { invalidate, useCampaigns, useInvites } from './use-data';
 
 const DEFAULT_ROLES = ['Backend Engineer', 'Frontend Engineer', 'Full-stack Engineer', 'Platform Engineer', 'Data Engineer'];
+
+// The campaign picker's value for "no campaign" (mock only: with live data an account sees only the
+// invites inside its campaigns, so every invite needs one).
+const NO_CAMPAIGN = 'none';
 
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 
@@ -71,7 +77,18 @@ function InviteForm({ invites, onCreated }: { invites: InviteRow[]; onCreated: (
   const [csv, setCsv] = useState<{ file: string; entries: Entry[]; note: string } | null>(null);
   const [removed, setRemoved] = useState<Set<number>>(new Set());
   const [role, setRole] = useState('');
+  const [campaignId, setCampaignId] = useState(LIVE_DATA ? '' : NO_CAMPAIGN);
   const [sending, setSending] = useState(false);
+  const { campaigns, loading: campaignsLoading } = useCampaigns();
+  // Closed campaigns take no new candidates.
+  const openCampaigns = campaigns.filter((c) => c.status === 'open');
+
+  // Picking a campaign fills in its role when none is typed yet.
+  function pickCampaign(id: string) {
+    setCampaignId(id);
+    const campaign = campaigns.find((c) => c.id === id);
+    if (campaign && !role.trim()) setRole(campaign.role);
+  }
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -106,6 +123,11 @@ function InviteForm({ invites, onCreated }: { invites: InviteRow[]; onCreated: (
   }
 
   async function send() {
+    if (!campaignId) {
+      toast.error('Choose the campaign these candidates are applying to.');
+      document.getElementById('invite-campaign')?.focus();
+      return;
+    }
     if (!role.trim()) {
       toast.error('Enter the role these candidates are applying for.');
       document.getElementById('invite-role')?.focus();
@@ -113,7 +135,11 @@ function InviteForm({ invites, onCreated }: { invites: InviteRow[]; onCreated: (
     }
     setSending(true);
     try {
-      const rows = await api.createInvites({ emails: ready.map((r) => r.email), role: role.trim() });
+      const rows = await api.createInvites({
+        emails: ready.map((r) => r.email),
+        role: role.trim(),
+        campaignId: campaignId === NO_CAMPAIGN ? undefined : campaignId,
+      });
       const names = Object.fromEntries(ready.map((r) => [r.email, r.name]));
       toast.success(`${plural(rows.length, 'invite')} sent`, { description: `For the ${role.trim()} role.` });
       invalidate();
@@ -191,6 +217,31 @@ function InviteForm({ invites, onCreated }: { invites: InviteRow[]; onCreated: (
                 <X />
               </Button>
             </span>
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="invite-campaign">Campaign</Label>
+          <Select value={campaignId} onValueChange={pickCampaign} disabled={campaignsLoading}>
+            <SelectTrigger id="invite-campaign" className="w-full min-w-0">
+              <SelectValue placeholder={campaignsLoading ? 'Loading campaigns' : 'Choose a campaign'} />
+            </SelectTrigger>
+            <SelectContent>
+              {!LIVE_DATA && <SelectItem value={NO_CAMPAIGN}>No campaign</SelectItem>}
+              {openCampaigns.map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  <span className="truncate">{c.name}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {LIVE_DATA && !campaignsLoading && openCampaigns.length === 0 && (
+            <p className="text-xs text-muted-foreground">
+              You need an open campaign first.{' '}
+              <Link href="/dashboard/campaigns/new" className="text-foreground underline underline-offset-4">
+                Create one
+              </Link>
+            </p>
           )}
         </div>
 

@@ -1,12 +1,12 @@
 // The in-memory mock behind src/lib/api.ts. Same function names, arguments and return shapes as the
 // backend admin API (spec §7.2, §7.3, §10.5). Data lives in ./data.ts; changes (new invites, revokes,
-// retries, campaigns) last until the module reloads. Campaigns aren't in the backend yet (see Campaign
-// in ../types.ts). Delete this folder once route handlers call the backend.
+// retries, campaigns, shares) last until the module reloads. There is no sign-in with the mock: every
+// call acts for one demo account (ME in ./data.ts).
 
 import { chosenDimensions, MIN_CAMPAIGN_DIMENSIONS, overallScore } from '../rubric';
 import { canRetryReport, isFlagged } from '../stage';
-import type { ActivityEvent, Campaign, CampaignStatus, FeedEvent, InviteDetail, InviteRow, NewCampaign, ReportRow } from '../types';
-import { CAMPAIGNS, INVITES, LOADED_AT, MOCK_IDS, findCampaign, findInvite, makeInvite, pushEvent, type MockCampaign, type MockInvite } from './data';
+import type { ActivityEvent, Campaign, CampaignStatus, FeedEvent, InviteDetail, InviteRow, NewCampaign, ReportRow, User } from '../types';
+import { CAMPAIGNS, INVITES, LOADED_AT, ME, MOCK_IDS, findCampaign, findInvite, makeInvite, pushEvent, type MockCampaign, type MockInvite } from './data';
 
 // Errors carry the HTTP status, like a real fetch wrapper would.
 export class ApiError extends Error {
@@ -266,8 +266,9 @@ const nameFromEmail = (email: string) =>
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// POST /admin/invites, once per email. 400 for an invalid email or a missing role.
-export async function createInvites(input: { emails: string[]; role: string }): Promise<InviteRow[]> {
+// POST /admin/invites, once per email. 400 for an invalid email or a missing role; 404 for an unknown
+// campaign, 409 for a closed one.
+export async function createInvites(input: { emails: string[]; role: string; campaignId?: string }): Promise<InviteRow[]> {
   await delay();
   tick();
   const role = input.role.trim();
@@ -276,6 +277,9 @@ export async function createInvites(input: { emails: string[]; role: string }): 
   if (emails.length === 0) throw new ApiError(400, 'Enter at least one email address.');
   const bad = emails.find((e) => !EMAIL_PATTERN.test(e));
   if (bad) throw new ApiError(400, `${bad} isn't a valid email address.`);
+  const campaign = input.campaignId ? findCampaign(input.campaignId) : undefined;
+  if (input.campaignId && !campaign) throw new ApiError(404, 'That campaign wasn’t found.');
+  if (campaign?.status === 'closed') throw new ApiError(409, 'That campaign is closed. Reopen it to invite candidates.');
 
   const created = emails.map((email) => {
     const now = nowIso();
@@ -288,6 +292,7 @@ export async function createInvites(input: { emails: string[]; role: string }): 
       status: 'pending',
       createdAt: now,
       events: [],
+      campaignId: input.campaignId,
     });
     pushEvent(inv, 'invite_created', { role }, now);
     INVITES.unshift(inv);
@@ -342,8 +347,14 @@ export async function resendInvite(id: string): Promise<{ ok: true }> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Campaigns (not in the backend yet; the live API answers 501)
+// The account and its campaigns
 // ---------------------------------------------------------------------------------------------
+
+// GET /admin/me: the demo account.
+export async function getMe(): Promise<User> {
+  await delay();
+  return clone(ME);
+}
 
 // The stored campaign plus what follows from its invites: the link, when the rubric locked (the first
 // submission) and the counts.
@@ -390,17 +401,39 @@ export async function createCampaign(input: NewCampaign): Promise<Campaign> {
   if (!name) throw new ApiError(400, 'Enter a name for the campaign.');
   if (!role) throw new ApiError(400, 'Enter the role.');
   if (dimensions.length < MIN_CAMPAIGN_DIMENSIONS) throw new ApiError(400, `Choose at least ${MIN_CAMPAIGN_DIMENSIONS} dimensions.`);
-  const campaign: MockCampaign = { id: newId(), name, role, candidateText: input.candidateText.trim(), dimensions, status: 'open', createdAt: nowIso() };
+  const campaign: MockCampaign = { id: newId(), name, role, candidateText: input.candidateText.trim(), dimensions, status: 'open', createdAt: nowIso(), access: 'owner' };
   CAMPAIGNS.unshift(campaign);
   return clone(toCampaign(campaign));
 }
 
-// POST /admin/campaigns/:id/status. Closing keeps the candidates and reports; 404 for an unknown id.
+// POST /admin/campaigns/:id/status. Closing keeps the candidates and reports; 404 for an unknown id,
+// 403 for a viewer.
 export async function setCampaignStatus(id: string, status: CampaignStatus): Promise<Campaign> {
   await delay();
   tick();
   const c = findCampaign(id);
   if (!c) throw new ApiError(404, 'No campaign with this id.');
+  if (c.access !== 'owner') throw new ApiError(403, 'Only the campaign’s owner can open or close it.');
   c.status = status;
   return clone(toCampaign(c));
+}
+
+// POST /admin/campaigns/:id/share. The backend emails a share link; the mock sends nothing.
+// 400 for an invalid email, 404 for an unknown id, 403 for a viewer.
+export async function shareCampaign(id: string, email: string): Promise<{ ok: true }> {
+  await delay();
+  const c = findCampaign(id);
+  if (!c) throw new ApiError(404, 'No campaign with this id.');
+  if (c.access !== 'owner') throw new ApiError(403, 'Only the campaign’s owner can share it.');
+  if (!EMAIL_PATTERN.test(email.trim())) throw new ApiError(400, 'Enter a valid email address.');
+  return { ok: true };
+}
+
+// POST /admin/shares/accept. The mock has no share tokens: any token opens the campaign shared with
+// the demo account, so the /share/accept page can be tried.
+export async function acceptShare(token: string): Promise<{ campaignId: string }> {
+  await delay();
+  const shared = CAMPAIGNS.find((c) => c.access === 'viewer') ?? CAMPAIGNS[0];
+  if (!token.trim() || !shared) throw new ApiError(400, 'This share link isn’t valid.');
+  return { campaignId: shared.id };
 }

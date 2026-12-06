@@ -2,7 +2,7 @@
 
 // Create a campaign: name, role, the text candidates see, and which rubric dimensions it scores
 // (all by default, at least MIN_CAMPAIGN_DIMENSIONS). A preview shows what the downloads page will say.
-import { ArrowLeft, Check, Info, Loader2 } from 'lucide-react';
+import { ArrowLeft, Check, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -14,10 +14,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { FadeIn } from '@/components/dashboard/motion';
 import { PageHeader, Panel } from '@/components/dashboard/page-header';
-import { CAMPAIGNS_LIVE_NOTE } from './campaign-parts';
 import { invalidate } from '@/components/dashboard/use-data';
 import { api } from '@/lib/api';
-import { LIVE_DATA } from '@/lib/live/mode';
 import { CATEGORIES, DIMENSIONS, MIN_CAMPAIGN_DIMENSIONS, type CategoryId, type Dimension, type DimensionId } from '@/lib/rubric';
 
 // Candidates share past sessions they choose; there's no set task.
@@ -61,7 +59,7 @@ export function NewCampaignForm() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (tooFew || LIVE_DATA) return;
+    if (tooFew) return;
     setBusy(true);
     try {
       const campaign = await api.createCampaign({
@@ -170,13 +168,7 @@ export function NewCampaignForm() {
           </Panel>
 
           <div className="space-y-2">
-            {LIVE_DATA && (
-              <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-                <Info className="mt-px size-3.5 shrink-0" aria-hidden />
-                {CAMPAIGNS_LIVE_NOTE}
-              </p>
-            )}
-            <Button type="submit" className="w-full" disabled={tooFew || busy || LIVE_DATA}>
+            <Button type="submit" className="w-full" disabled={tooFew || busy}>
               {busy && <Loader2 className="animate-spin" aria-hidden />}
               Create campaign
             </Button>
