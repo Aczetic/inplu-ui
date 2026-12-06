@@ -1,23 +1,17 @@
-import { cn } from 'cn';
+import { BrandMark } from '@/components/brand-mark';
 import { PRODUCT_NAME } from '@/lib/brand';
+import { cn } from '@/lib/utils';
 
-// The product glyph: a square with a cursor and a prompt arrow.
+// The mark on its own, for the sidebar header.
 export function WordmarkGlyph({ className }: { className?: string }) {
-  return (
-    <span aria-hidden className={cn('grid size-6 shrink-0 place-items-center rounded-md bg-foreground text-background', className)}>
-      <svg viewBox="0 0 16 16" className="size-[60%]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M5 3.5v9" />
-        <path d="M8.5 6.5 11 9l-2.5 2.5" />
-      </svg>
-    </span>
-  );
+  return <BrandMark className={cn('size-6', className)} />;
 }
 
-// Glyph and product name.
+// Mark and product name, for the sign-in and sign-up pages.
 export function Wordmark({ className }: { className?: string }) {
   return (
     <span className={cn('inline-flex items-center gap-2 font-semibold tracking-tight', className)}>
-      <WordmarkGlyph />
+      <BrandMark className="size-6" />
       <span>{PRODUCT_NAME}</span>
     </span>
   );
