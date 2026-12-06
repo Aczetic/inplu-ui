@@ -14,7 +14,7 @@ export function CampaignStatusBadge({ status }: { status: Campaign['status'] }) 
   return status === 'open' ? <StatusBadge tone="green">Open</StatusBadge> : <StatusBadge tone="neutral">Closed</StatusBadge>;
 }
 
-// "5 of 9 dimensions"
+// "5 of 10 dimensions"
 export const dimensionsLabel = (c: Pick<Campaign, 'dimensions'>) => `${c.dimensions.length} of ${DIMENSIONS.length} dimensions`;
 
 // Applied, submitted, reports ready and flagged: four across when there's room, two by two when narrow

@@ -6,7 +6,7 @@
 // shared, analysing (queued fresh, queued stuck, running), failed (retryable and not), report ready
 // (strong, red, amber, isolation violated), expired and revoked. Thirteen are spread over four campaigns
 // (the Platform Engineer one scores 5 of the 9 dimensions, so its reports hold only those); Sam and Mei
-// were invited outside any campaign, so their reports use all nine.
+// were invited outside any campaign, so their reports use every dimension.
 
 import { DIMENSIONS, RUBRIC_VERSION } from '../rubric';
 import type { ActivityEvent, Campaign, Consent, EventKind, Report, ReportRow, SessionSummary, Stats } from '../types';
@@ -247,6 +247,7 @@ const REPORT_ALEX: Report = {
       scopeControl: 2,
       direction: 3,
       understanding: 3,
+      tradeOffs: 3,
     },
     secretHygieneNote: 'A Stripe live key and a Redis URL with a password were typed into a prompt (session 2, turn 5). The agent then sent the key in a command, and set it as an environment variable later (turn 11).',
     isolationNote: 'The candidate asked the agent to read and search a work project outside the interview folder (session 2, turn 6).',
@@ -298,6 +299,7 @@ const REPORT_SAM: Report = {
       scopeControl: 4,
       direction: 5,
       understanding: 5,
+      tradeOffs: 5,
     },
     secretHygieneNote: 'No secrets were found in the shared session.',
     isolationNote: 'All file access stayed inside the interview project folder.',
@@ -349,6 +351,7 @@ const REPORT_MEI: Report = {
       scopeControl: 4,
       direction: 4,
       understanding: 4,
+      tradeOffs: 4,
     },
     secretHygieneNote: 'A GitHub token appeared when the agent printed a .env file (session 1, turn 3), and the agent repeated it in its reply. A Slack token was in the session metadata. The candidate typed no secrets.',
     isolationNote: 'All file access stayed inside the interview project folder.',
@@ -495,6 +498,7 @@ const REPORT_AVA: Report = {
       scopeControl: 3,
       direction: 4,
       understanding: 4,
+      tradeOffs: 3,
     },
     secretHygieneNote: 'No secrets were found in the shared sessions.',
     isolationNote: 'All file access stayed inside the interview project folder.',
@@ -539,6 +543,7 @@ const REPORT_NOAH: Report = {
       scopeControl: 4,
       direction: 3,
       understanding: 2,
+      tradeOffs: 2,
     },
     secretHygieneNote: 'An AWS access key appeared when the agent printed a config file (turn 7). The candidate typed no secrets.',
     isolationNote: 'All file access stayed inside the interview project folder.',

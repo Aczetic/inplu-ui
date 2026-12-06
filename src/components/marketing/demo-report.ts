@@ -11,6 +11,7 @@ export const DEMO_SCORES: Record<DimensionId, number> = {
   scopeControl: 4,
   direction: 4.5,
   understanding: 4,
+  tradeOffs: 3.5,
 };
 
 export const DEMO_OVERALL = overallScore(DEMO_SCORES) ?? 0;
@@ -31,7 +32,7 @@ export type HeroProfile = {
 };
 
 // Score order in each profile: problemFraming, contextAndConstraints, rootCauseReasoning, criticalReview,
-// codebaseNavigation, verification, scopeControl, direction, understanding.
+// codebaseNavigation, verification, scopeControl, direction, understanding, tradeOffs.
 const scores = (...s: number[]): Record<DimensionId, number> => ({
   problemFraming: s[0],
   contextAndConstraints: s[1],
@@ -42,19 +43,20 @@ const scores = (...s: number[]): Record<DimensionId, number> => ({
   scopeControl: s[6],
   direction: s[7],
   understanding: s[8],
+  tradeOffs: s[9],
 });
 
 export const HERO_PROFILES: HeroProfile[] = [
   // Strong all round, but checks their work late. Same scores as the report preview below the hero.
   { name: 'Jordan Reyes', initials: 'JR', sessions: 4, scores: DEMO_SCORES, secretHygiene: 'green', isolation: 'respected' },
   // Careful junior: reads code and tests everything, but asks vaguely and lets the agent plan.
-  { name: 'Priya Nair', initials: 'PN', sessions: 3, scores: scores(2, 2.5, 3, 3.5, 4.5, 4.5, 4, 2, 4), secretHygiene: 'green', isolation: 'respected' },
+  { name: 'Priya Nair', initials: 'PN', sessions: 3, scores: scores(2, 2.5, 3, 3.5, 4.5, 4.5, 4, 2, 4, 2), secretHygiene: 'green', isolation: 'respected' },
   // Senior who clearly drives the work, but pasted a live key into a prompt.
-  { name: 'Daniel Okoro', initials: 'DO', sessions: 5, scores: scores(4.5, 4, 4, 3.5, 3.5, 3, 3.5, 5, 4), secretHygiene: 'red', isolation: 'respected' },
+  { name: 'Daniel Okoro', initials: 'DO', sessions: 5, scores: scores(4.5, 4, 4, 3.5, 3.5, 3, 3.5, 5, 4, 4.5), secretHygiene: 'red', isolation: 'respected' },
   // Fast but careless: accepts what the agent writes, rarely verifies, reached into another repo.
-  { name: 'Sam Okafor', initials: 'SO', sessions: 2, scores: scores(3, 2.5, 2, 1.5, 2, 1.5, 2.5, 3.5, 1.5), secretHygiene: 'amber', isolation: 'violated' },
+  { name: 'Sam Okafor', initials: 'SO', sessions: 2, scores: scores(3, 2.5, 2, 1.5, 2, 1.5, 2.5, 3.5, 1.5, 3), secretHygiene: 'amber', isolation: 'violated' },
   // Excellent debugger and reviewer, weak on tests and scope; copied an approach from another project.
-  { name: 'Alex Kim', initials: 'AK', sessions: 4, scores: scores(4, 3.5, 5, 4.5, 4, 2, 3, 4, 4.5), secretHygiene: 'green', isolation: 'violated' },
+  { name: 'Alex Kim', initials: 'AK', sessions: 4, scores: scores(4, 3.5, 5, 4.5, 4, 2, 3, 4, 4.5, 4), secretHygiene: 'green', isolation: 'violated' },
   // Middle of the road, with one real strength: finding root causes.
-  { name: 'Mei Lin', initials: 'ML', sessions: 3, scores: scores(3, 2.5, 4.5, 3, 3.5, 2.5, 3, 3, 3.5), secretHygiene: 'amber', isolation: 'respected' },
+  { name: 'Mei Lin', initials: 'ML', sessions: 3, scores: scores(3, 2.5, 4.5, 3, 3.5, 2.5, 3, 3, 3.5, 2.5), secretHygiene: 'amber', isolation: 'respected' },
 ];

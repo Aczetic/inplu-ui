@@ -7,6 +7,7 @@ export type DimensionId =
   | 'contextAndConstraints'
   | 'rootCauseReasoning'
   | 'criticalReview'
+  | 'tradeOffs'
   | 'codebaseNavigation'
   | 'verification'
   | 'scopeControl'
@@ -80,6 +81,18 @@ export const DIMENSIONS: Dimension[] = [
       1: 'Accepts every change without looking at it.',
       3: 'Questions some changes; misses a wrong one now and then.',
       5: 'Catches wrong assumptions and unnecessary changes, and says why before moving on.',
+    },
+  },
+  {
+    id: 'tradeOffs',
+    name: 'Trade-off judgement',
+    category: 'reasoning',
+    measures: 'Weighs the options and their costs before choosing an approach.',
+    weight: 1,
+    anchors: {
+      1: 'Takes the first approach offered, without asking what else would work.',
+      3: 'Sometimes compares options; rarely says what the chosen one costs.',
+      5: 'Names the alternatives and their costs (speed, upkeep, risk) and chooses on purpose.',
     },
   },
   {
@@ -169,7 +182,7 @@ export const dimension = (id: string) => DIMENSIONS.find((d) => d.id === id);
 export const chosenDimensions = (ids?: DimensionId[]): Dimension[] => (ids ? DIMENSIONS.filter((d) => ids.includes(d.id)) : DIMENSIONS);
 
 // Weighted average of the scores present, rounded to one decimal; null if none. With `ids` (a campaign's
-// dimensions), only those count, so a report holding all nine still gets the campaign's overall.
+// dimensions), only those count, so a report holding every score still gets the campaign's overall.
 export function overallScore(scores: Partial<Record<DimensionId, number>>, ids?: DimensionId[]): number | null {
   let total = 0;
   let weights = 0;

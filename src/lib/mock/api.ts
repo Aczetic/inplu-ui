@@ -158,7 +158,7 @@ function toRow(inv: MockInvite): InviteRow {
     if (row.status === 'done' && row.report) {
       report.secretHygiene = row.report.secretHygiene;
       report.isolation = row.report.isolation;
-      // Only the campaign's dimensions count toward the overall (all nine without a campaign).
+      // Only the campaign's dimensions count toward the overall (all of them without a campaign).
       const dimensions = inv.campaignId ? findCampaign(inv.campaignId)?.dimensions : undefined;
       report.overall = overallScore(row.report.evaluation.scores, dimensions) ?? undefined;
     }

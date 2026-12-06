@@ -6,6 +6,7 @@
 import { motion } from 'motion/react';
 import {
   CodeXml,
+  GitCompareArrows,
   Focus,
   GitFork,
   Goal,
@@ -35,6 +36,7 @@ const DIMENSION_ICONS: Record<DimensionId, LucideIcon> = {
   contextAndConstraints: Layers,
   rootCauseReasoning: GitFork,
   criticalReview: SearchCheck,
+  tradeOffs: GitCompareArrows,
   codebaseNavigation: CodeXml,
   verification: ShieldCheck,
   scopeControl: Focus,
