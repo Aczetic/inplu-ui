@@ -1,4 +1,4 @@
-import { ArrowLeft, Ban, Check, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Ban, ShieldCheck } from 'lucide-react';
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import { CheckList } from '@/components/marketing/check-list';
@@ -21,7 +21,7 @@ const FAQ: FaqItem[] = [
   },
   {
     question: 'Will the hiring team read my prompts?',
-    answer: 'No. They see an analysis of how you worked and some follow-up questions. Not your prompts.',
+    answer: 'No. They see an analysis of how you worked.',
   },
   {
     question: 'Can I choose which sessions to share?',
@@ -30,7 +30,7 @@ const FAQ: FaqItem[] = [
   {
     question: 'What if a session contains a secret?',
     answer:
-      'It is removed before anything is saved, and the secret itself is never shown to anyone.',
+      'It is stripped and discarded before analysis begins.',
   },
   {
     question: 'What if a session can’t be cleaned?',
@@ -66,47 +66,47 @@ export default function ClaudeCodeStartPage() {
       <section aria-labelledby="shared-title" className="mt-20">
         <Reveal>
           <h2 id="shared-title" className="text-2xl font-semibold tracking-tight">
-            What gets shared and what doesn’t
+            What gets shared
           </h2>
         </Reveal>
-        <div className="mt-6 grid gap-4 sm:grid-cols-2">
-          <Reveal className="h-full">
-            <div className="h-full rounded-2xl border bg-card p-6">
-              <h3 className="flex items-center gap-2 font-medium">
-                <ShieldCheck aria-hidden className="size-4" />
-                Shared, after cleaning
-              </h3>
-              <CheckList
-                className="mt-5"
-                icon={Check}
-                items={[
-                  'The sessions you pick, and nothing else.',
-                  'What happened in them: your requests, the agent’s replies, and what it ran and changed.',
-                  'All of it with secrets and personal details like usernames removed before it is saved.',
-                ]}
-              />
+        {/* Every line here must stay true to what the backend does (AGENTS.md rule 4): the hiring team only
+            ever sees the analysis; secrets and usernames are removed when a session arrives, before it is
+            saved or analysed, and never stored. */}
+        <Reveal>
+          <div className="mt-6 rounded-2xl border bg-card p-6 sm:p-8">
+            <p className="flex items-start gap-3 text-lg font-medium text-pretty">
+              <ShieldCheck aria-hidden className="mt-1 size-5 shrink-0" />
+              Only the analysis of your work is shared with the hiring team.
+            </p>
+            <div className="mt-6 grid gap-6 sm:grid-cols-2">
+              <div>
+                <h3 className="text-sm font-medium text-muted-foreground">Never shared with the hiring team</h3>
+                <CheckList
+                  className="mt-3"
+                  icon={Ban}
+                  items={[
+                    'Your code, and details of your projects such as their architecture, file names and internal names.',
+                    'Your prompts and the agent’s replies.',
+                    'Personal information in your sessions.',
+                    'Sessions you don’t pick, and the session you share from.',
+                  ]}
+                />
+              </div>
+              <div>
+                <h3 className="text-sm font-medium text-muted-foreground">Stripped and discarded before analysis begins</h3>
+                <CheckList
+                  className="mt-3"
+                  icon={Ban}
+                  items={[
+                    'Secrets: API keys, passwords, tokens, private keys and connection strings.',
+                    'Your username on your computer.',
+                    'None of these are ever stored.',
+                  ]}
+                />
+              </div>
             </div>
-          </Reveal>
-          <Reveal delay={0.08} className="h-full">
-            <div className="h-full rounded-2xl border bg-card p-6">
-              <h3 className="flex items-center gap-2 font-medium">
-                <Ban aria-hidden className="size-4" />
-                Not shared
-              </h3>
-              <CheckList
-                className="mt-5"
-                icon={Ban}
-                items={[
-                  'Sessions you don’t pick.',
-                  'The session you run the share command in.',
-                  'Secrets: API keys, passwords, tokens, private keys.',
-                  'Raw transcripts. They are never stored.',
-                  'Your prompts, with the hiring team. They see the analysis only.',
-                ]}
-              />
-            </div>
-          </Reveal>
-        </div>
+          </div>
+        </Reveal>
       </section>
 
       <section aria-labelledby="start-faq-title" className="mt-20">
