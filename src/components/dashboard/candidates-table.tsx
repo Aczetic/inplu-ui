@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDownWideNarrow, FileText, MoreHorizontal, Search, Trash2, UserPlus, Users, X } from 'lucide-react';
+import { ArrowDownWideNarrow, FileText, MoreHorizontal, Search, Sparkles, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -12,9 +12,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { canDeleteInvite } from '@/lib/account';
+import { aiFilterRows, type ActiveAiFilter } from '@/lib/ai-filter';
 import { inviteStage, plural, STAGE_FILTERS, type Stage, type StageKey } from '@/lib/stage';
 import type { InviteRow } from '@/lib/types';
 import { timeAgo } from '@/lib/wording';
+import { AskAi } from './ask-ai';
 import { DeleteCandidateDialog } from './delete-dialogs';
 import { FadeIn, staggerChild, staggerParent } from './motion';
 import { EmptyState, PageHeader } from './page-header';
@@ -22,7 +24,7 @@ import { DecisionBadge, displayName, IsolationBadge, Score, StageBadge, StagePro
 import { useCampaigns, useInvites } from './use-data';
 
 type Sort = 'activity' | 'score';
-type Row = { inv: InviteRow; stage: Stage; name: string; score: number | null };
+type Row = { inv: InviteRow; stage: Stage; name: string; score: number | null; reason?: string }; // reason: from Ask AI
 
 // The score filter (?score=): bands of the overall score out of 5, or no score yet (no finished report).
 const SCORE_FILTERS = [
@@ -94,7 +96,7 @@ export function CandidatesTable() {
     return c;
   }, [rows]);
 
-  const shown = useMemo(() => {
+  const listed = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const list = rows.filter(
       (r) =>
@@ -113,8 +115,18 @@ export function CandidatesTable() {
     });
   }, [rows, q, urlStage, urlSort, campaignFilter, scoreFilter]);
 
-  const filtered = q.trim() !== '' || urlStage !== 'all' || campaignFilter !== 'all' || scoreFilter.key !== 'all';
-  const listKey = `${urlStage}|${urlSort}|${campaignFilter}|${scoreFilter.key}`; // replays the list animation when a filter changes
+  // Ask AI, when the list shows one campaign: while a request is in use, the list is its answer (the campaign's
+  // candidates it names, in its order, with reasons; src/lib/ai-filter.ts) instead of the other filters. Choosing
+  // another campaign drops it.
+  const [aiFilterState, setAiFilter] = useState<ActiveAiFilter | null>(null);
+  const aiFilter = aiFilterState && aiFilterState.campaignId === campaignFilter ? aiFilterState : null;
+  const shown: Row[] = useMemo(
+    () => (aiFilter ? aiFilterRows(rows.filter((r) => r.inv.campaignId === aiFilter.campaignId), aiFilter.result) : listed),
+    [aiFilter, rows, listed],
+  );
+
+  const filtered = Boolean(aiFilter) || q.trim() !== '' || urlStage !== 'all' || campaignFilter !== 'all' || scoreFilter.key !== 'all';
+  const listKey = `${urlStage}|${urlSort}|${campaignFilter}|${scoreFilter.key}|${aiFilter?.query ?? ''}`; // replays the list animation when a filter changes
   const open = (id: string) => router.push(`/dashboard/candidates/${id}`);
 
   return (
@@ -202,6 +214,7 @@ export function CandidatesTable() {
             className="self-start sm:self-auto"
             onClick={() => {
               setQ('');
+              setAiFilter(null);
               router.replace(pathname, { scroll: false });
             }}
           >
@@ -211,7 +224,11 @@ export function CandidatesTable() {
         )}
       </div>
 
-      {!loading && (
+      {campaignFilter !== 'all' && !loading && (
+        <AskAi key={campaignFilter} campaignId={campaignFilter} active={aiFilter} shown={shown.length} onChange={setAiFilter} className="rounded-xl border bg-card p-3" />
+      )}
+
+      {!loading && !aiFilter && (
         <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
           {filtered ? `${shown.length} of ${plural(rows.length, 'candidate')}` : plural(rows.length, 'candidate')}
         </p>
@@ -252,7 +269,7 @@ export function CandidatesTable() {
             </TableBody>
           ) : (
             <motion.tbody key={listKey} data-slot="table-body" className="[&_tr:last-child]:border-0" variants={staggerParent} initial="hidden" animate="show">
-              {shown.map(({ inv, stage, name, score }) => (
+              {shown.map(({ inv, stage, name, score, reason }) => (
                 <motion.tr
                   key={inv.id}
                   variants={staggerChild}
@@ -264,6 +281,7 @@ export function CandidatesTable() {
                       {name}
                     </Link>
                     <span className="block truncate text-xs text-muted-foreground">{inv.candidateEmail}</span>
+                    {reason && <AiReason reason={reason} />}
                   </TableCell>
                   <TableCell className="max-w-44 truncate text-muted-foreground">{inv.role}</TableCell>
                   <TableCell>
@@ -340,7 +358,7 @@ export function CandidatesTable() {
           </div>
         ) : (
           <motion.ul key={listKey} className="space-y-2" variants={staggerParent} initial="hidden" animate="show">
-            {shown.map(({ inv, stage, name, score }) => (
+            {shown.map(({ inv, stage, name, score, reason }) => (
               <motion.li key={inv.id} variants={staggerChild}>
                 <Link href={`/dashboard/candidates/${inv.id}`} className="block rounded-xl border bg-card p-4 transition-colors active:bg-muted/50">
                   <div className="flex items-start justify-between gap-3">
@@ -348,6 +366,7 @@ export function CandidatesTable() {
                       <p className="truncate font-medium">{name}</p>
                       <p className="truncate text-xs text-muted-foreground">{inv.candidateEmail}</p>
                       <p className="truncate text-xs text-muted-foreground">{inv.role}</p>
+                      {reason && <AiReason reason={reason} />}
                     </div>
                     {score !== null && <Score value={score} className="shrink-0 text-base" />}
                   </div>
@@ -367,6 +386,17 @@ export function CandidatesTable() {
         )}
       </div>
     </FadeIn>
+  );
+}
+
+// Why Ask AI picked this candidate, under their name.
+function AiReason({ reason }: { reason: string }) {
+  return (
+    <span className="mt-1 flex items-start gap-1 text-xs whitespace-normal text-foreground/80">
+      <Sparkles className="mt-px size-3 shrink-0 text-muted-foreground" aria-hidden />
+      <span className="sr-only">Why: </span>
+      {reason}
+    </span>
   );
 }
 

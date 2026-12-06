@@ -14,7 +14,7 @@ import { callBackend, clientIp, rejectForeignRequest } from '@/lib/live/backend'
 import { readSession, SESSION_COOKIE, sessionCookieOptions } from '@/lib/live/session';
 
 const ID = '[0-9a-fA-F-]{1,64}'; // invite and campaign ids are UUIDs
-const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'; // exactly one, for deletes
+const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'; // exactly one, for deletes and new routes
 
 // The admin routes the dashboard uses, by method. Anything else gets 404 without reaching the backend.
 type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
@@ -29,6 +29,7 @@ const ALLOWED: Record<Method, RegExp[]> = {
     new RegExp(`^reports/${ID}$`), // one candidate's report
     /^campaigns$/, // the account's campaigns
     new RegExp(`^campaigns/${ID}$`), // one campaign
+    new RegExp(`^campaigns/${UUID}/dimensions$`), // its rubric, in order (any member)
   ],
   POST: [
     /^invites$/, // create an invite
@@ -40,16 +41,27 @@ const ALLOWED: Record<Method, RegExp[]> = {
     new RegExp(`^campaigns/${ID}/status$`), // open or close (owner or admin)
     new RegExp(`^campaigns/${ID}/share$`), // email a share link (owner or admin)
     /^shares\/accept$/, // accept a share link's token
+    new RegExp(`^campaigns/${UUID}/dimensions$`), // add a custom dimension (owner or admin)
+    /^rubric\/enhance$/, // the AI helper rewrites a draft dimension (any account; 20 an hour)
+    new RegExp(`^campaigns/${UUID}/ai-filter$`), // "Ask AI": the campaign's candidates matching a request (any member)
   ],
   PATCH: [
     /^me$/, // the account's settings
     new RegExp(`^campaigns/${ID}$`), // end date and candidate limit (owner or admin)
+    new RegExp(`^campaigns/${UUID}/dimensions/${UUID}$`), // a dimension's weight, or a custom one's text (owner or admin)
   ],
   DELETE: [
     new RegExp(`^invites/${UUID}$`), // delete a candidate for good (the campaign's owner or an admin)
     new RegExp(`^campaigns/${UUID}$`), // delete a campaign and everything in it (its owner or an admin)
+    new RegExp(`^campaigns/${UUID}/dimensions/${UUID}$`), // remove a dimension from its rubric (owner or admin; at least 3 stay)
   ],
 };
+
+// The AI routes call an LLM on the backend: the AI filter runs a loop of up to 45 s, the rubric helper may ask twice.
+// They get a longer wait than the 15 s default, and the function may run that long (maxDuration, in seconds).
+const SLOW = [new RegExp(`^campaigns/${UUID}/ai-filter$`), /^rubric\/enhance$/];
+const SLOW_TIMEOUT_MS = 60_000;
+export const maxDuration = 65;
 
 async function forward(request: NextRequest, method: Method, segments: string[]) {
   const rejected = rejectForeignRequest(request);
@@ -64,8 +76,16 @@ async function forward(request: NextRequest, method: Method, segments: string[])
     return Response.json({ message: 'Not found.' }, { status: 404 });
   }
 
-  const body = method === 'GET' ? undefined : await request.text();
-  const upstream = await callBackend(`/admin/${path}${request.nextUrl.search}`, { method, body, userId: session.id, clientIp: clientIp(request) });
+  // GET and DELETE go upstream without a body (so without Content-Type): the backend's DELETE routes take none,
+  // and it refuses an empty body marked as JSON.
+  const body = method === 'GET' || method === 'DELETE' ? undefined : await request.text();
+  const upstream = await callBackend(`/admin/${path}${request.nextUrl.search}`, {
+    method,
+    body,
+    userId: session.id,
+    clientIp: clientIp(request),
+    timeoutMs: SLOW.some((pattern) => pattern.test(path)) ? SLOW_TIMEOUT_MS : undefined,
+  });
 
   const response = new NextResponse(await upstream.text(), {
     status: upstream.status,

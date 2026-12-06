@@ -2,8 +2,9 @@
 
 // Create a campaign: name, role, the text candidates see, when it stops taking candidates (an end date and a
 // candidate limit, both optional: limits-fields.tsx), and which rubric dimensions it scores (all by default, at
-// least MIN_CAMPAIGN_DIMENSIONS). A preview shows what the careers-page link will show.
-import { ArrowLeft, Check, Loader2 } from 'lucide-react';
+// least MIN_CAMPAIGN_DIMENSIONS; weights and custom dimensions are edited on the campaign's page afterwards:
+// rubric-editor.tsx). A preview shows what the careers-page link will show.
+import { ArrowLeft, Check, Info, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
@@ -91,7 +92,7 @@ export function NewCampaignForm() {
         maxCandidates: read.limits.maxCandidates,
       });
       toast.success('Campaign created', {
-        description: 'Share its link on your careers page.',
+        description: 'Share its link on your careers page. Weights and your own dimensions are under Rubric on its page.',
       });
       invalidate();
       router.push(`/dashboard/campaigns/${campaign.id}`);
@@ -166,7 +167,14 @@ export function NewCampaignForm() {
             bodyClassName="space-y-6 p-4 sm:p-5"
           >
             <p className="text-sm text-muted-foreground">
-              Choose what this opening is scored on. The overall score averages only these. The rubric locks when the first candidate submits.
+              Choose what this opening is scored on. The overall score averages only these.
+            </p>
+            <p className="flex items-start gap-1.5 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+              <Info className="mt-px size-3.5 shrink-0" aria-hidden />
+              <span>
+                After you create the campaign, its page is where you change the weights and add dimensions of your own (with help from the AI if you
+                like). You can change the rubric at any time; reports already written keep the rubric they were scored with.
+              </span>
             </p>
             {categoryIds.map((cat) => {
               const dims = DIMENSIONS.filter((d) => d.category === cat);

@@ -2,7 +2,7 @@
 // Server-only: the only file that reads BACKEND_URL and ADMIN_API_KEY. Used by the route handlers in
 // src/app/api/ (auth and the admin forwarder), so the admin key never reaches the browser.
 
-const TIMEOUT_MS = 15_000;
+const TIMEOUT_MS = 15_000; // the default; the AI routes pass a longer one (see callBackend's timeoutMs)
 
 // Checks every request to our route handlers before anything else (against login CSRF and similar):
 // - the Origin header must be this site's own; it may be missing only on a GET (browsers always send it
@@ -36,7 +36,7 @@ export function clientIp(request: Request): string | undefined {
 // plain { message }.
 export async function callBackend(
   path: string,
-  options: { method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; userId?: string; clientIp?: string },
+  options: { method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; userId?: string; clientIp?: string; timeoutMs?: number },
 ): Promise<Response> {
   const backendUrl = process.env.BACKEND_URL;
   const adminKey = process.env.ADMIN_API_KEY;
@@ -57,7 +57,7 @@ export async function callBackend(
       headers,
       body,
       cache: 'no-store',
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS),
     });
   } catch {
     return Response.json({ message: 'The backend couldn’t be reached. Try again in a moment.' }, { status: 502 });

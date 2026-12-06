@@ -1,16 +1,18 @@
 'use client';
 
 // One campaign: its embed link (for the careers page), the Monitor counts with its end date and candidate limit,
-// its candidates ranked by overall score, and the rubric it is scored on. Candidates with a report come first,
+// its candidates ranked by overall score, and the rubric it is scored on (rubric-editor.tsx: owners and admins
+// change weights, remove dimensions and add their own). Candidates with a report come first,
 // best first; the rest follow by stage. Owners and admins can also invite team members, expire or reopen it, and
 // change the end date and limit (eval-backend docs/ACCOUNTS.md "Team roles" and "Round 2, phase 2";
 // src/lib/account.ts, src/lib/campaign.ts); editors and viewers don't see those controls. Only the owner (the
 // account that created it) can delete it, with everything in it.
-import { AlertTriangle, ArrowLeft, BriefcaseBusiness, CalendarClock, CircleCheck, Hourglass, Info, Loader2, Lock, LockOpen, Pencil, Send, Trash2, UserRound, Users } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, BriefcaseBusiness, CalendarClock, CircleCheck, Hourglass, Info, Loader2, Lock, LockOpen, Pencil, Send, Sparkles, Trash2, UserRound, Users } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -23,20 +25,24 @@ import { FadeIn, StaggerItem, StaggerList } from '@/components/dashboard/motion'
 import { EmptyState, Panel } from '@/components/dashboard/page-header';
 import { DecisionBadge, displayName, HygieneBadge, IsolationBadge, Score, StageBadge } from '@/components/dashboard/status';
 import { invalidate, useCampaign, useInvites } from '@/components/dashboard/use-data';
+import { AskAi } from '@/components/dashboard/ask-ai';
 import { DeleteCampaignDialog } from '@/components/dashboard/delete-dialogs';
 import { canAdminCampaign, canDeleteCampaign, SHARE_ROLES } from '@/lib/account';
+import { aiFilterRows, type ActiveAiFilter } from '@/lib/ai-filter';
 import { api } from '@/lib/api';
 import { closedReason, seatsTaken } from '@/lib/campaign';
 import { inviteStage, plural, type Stage } from '@/lib/stage';
 import type { Campaign, CampaignLimitsUpdate, CampaignStatus, InviteRow, ShareRole } from '@/lib/types';
 import { CAMPAIGN_CLOSED_NOTE, formatDate } from '@/lib/wording';
-import { CampaignRubric, CampaignStatusBadge, dimensionsLabel, endDateLabel, limitLabel, sharedWithYou } from './campaign-parts';
+import { CampaignStatusBadge, dimensionsLabel, endDateLabel, limitLabel, sharedWithYou } from './campaign-parts';
 import { draftFrom, LimitsFields, readDraft, type LimitsDraft } from './limits-fields';
+import { RubricEditor } from './rubric-editor';
 
-type Row = { inv: InviteRow; stage: Stage; score: number | null; rank?: number };
+type Row = { inv: InviteRow; stage: Stage; score: number | null; rank?: number; reason?: string }; // reason: from Ask AI
 
-// Ranked: a finished report's overall score, highest first (the mock and the backend both use
-// overallScore() from the rubric). Unranked: by how far they got; stopped invites last.
+// Ranked: a finished report's overall score, highest first. Both data sources work it out with reportOverall()
+// (src/lib/rubric.ts): over the report's own rubric snapshot when it has one, so it matches the report page.
+// Unranked: by how far they got; stopped invites last.
 function rankRows(invites: InviteRow[]) {
   const rows: Row[] = invites.map((inv) => ({
     inv,
@@ -97,6 +103,9 @@ function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; inv
   // Safe to read window here: this only renders in the browser, once the campaign has loaded.
   const fullLink = typeof window === 'undefined' ? campaign.link : `${window.location.origin}${campaign.link}`;
   const { ranked, rest } = rankRows(invites);
+  // Ask AI: while a request is in use, only the candidates in its answer, in its order (src/lib/ai-filter.ts).
+  const [aiFilter, setAiFilter] = useState<ActiveAiFilter | null>(null);
+  const aiRows = aiFilter ? aiFilterRows([...ranked, ...rest], aiFilter.result) : null;
   const scores = ranked.map((r) => r.score!);
   const average = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
 
@@ -216,11 +225,14 @@ function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; inv
         <LimitsPanel campaign={campaign} taken={invitesLoading ? undefined : seatsTaken(invites)} canEdit={admin} />
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+      <div className={cn('grid gap-6', admin && 'lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start')}>
         <Panel
-          title="Candidates, best first"
+          title={aiRows ? 'Candidates the AI picked, best match first' : 'Candidates, best first'}
           action={!invitesLoading && <span className="text-xs text-muted-foreground tabular-nums">{plural(invites.length, 'candidate')}</span>}
         >
+          {!invitesLoading && invites.length > 0 && (
+            <AskAi campaignId={campaign.id} active={aiFilter} shown={aiRows?.length ?? 0} onChange={setAiFilter} className="border-b p-4" />
+          )}
           {invitesLoading ? (
             <div className="space-y-2 p-4">
               {Array.from({ length: 4 }, (_, i) => (
@@ -231,6 +243,20 @@ function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; inv
             <EmptyState icon={<BriefcaseBusiness />} title="No candidates yet">
               Candidates who start from this campaign&apos;s link appear here, ranked once their reports are ready.
             </EmptyState>
+          ) : aiRows ? (
+            aiRows.length > 0 ? (
+              <StaggerList as="ol" key={aiFilter?.query} className="divide-y" aria-label="Candidates the AI picked, best match first">
+                {aiRows.map((r) => (
+                  <StaggerItem key={r.inv.id}>
+                    <CandidateRow row={{ ...r, rank: undefined }} />
+                  </StaggerItem>
+                ))}
+              </StaggerList>
+            ) : (
+              <EmptyState icon={<Sparkles />} title="No candidates match">
+                Try asking in other words, or clear the request to see everyone.
+              </EmptyState>
+            )
           ) : (
             <>
               {ranked.length > 0 && (
@@ -258,21 +284,14 @@ function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; inv
           )}
         </Panel>
 
-        <div className="min-w-0 space-y-6">
-          {admin && <SharePanel campaignId={campaign.id} />}
-          <Panel
-            title="Rubric"
-            action={
-              <Link href="/dashboard/rubric" className="text-xs text-muted-foreground hover:text-foreground">
-                What each one means
-              </Link>
-            }
-            bodyClassName="p-4"
-          >
-            <CampaignRubric campaign={campaign} />
-          </Panel>
-        </div>
+        {admin && (
+          <div className="min-w-0 space-y-6">
+            <SharePanel campaignId={campaign.id} />
+          </div>
+        )}
       </div>
+
+      <RubricEditor campaign={campaign} />
     </FadeIn>
   );
 }
@@ -485,6 +504,13 @@ function CandidateRow({ row }: { row: Row }) {
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{displayName(inv)}</p>
           <p className="truncate text-xs text-muted-foreground">{inv.candidateEmail}</p>
+          {row.reason && (
+            <p className="mt-1 flex items-start gap-1 text-xs text-foreground/80">
+              <Sparkles className="mt-px size-3 shrink-0 text-muted-foreground" aria-hidden />
+              <span className="sr-only">Why: </span>
+              {row.reason}
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
           {inv.decision && <DecisionBadge decision={inv.decision} decidedAt={inv.decidedAt} />}

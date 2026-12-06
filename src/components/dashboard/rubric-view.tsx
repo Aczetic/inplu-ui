@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { CATEGORIES, COMPUTED_CHECKS, DIMENSIONS, RUBRIC_VERSION, type CategoryId } from '@/lib/rubric';
 import type { Tone } from '@/lib/stage';
+import { AnchorCards } from './anchor-cards';
 import { FadeIn, HoverLift, StaggerItem, StaggerList } from './motion';
 import { PageHeader, Panel } from './page-header';
 import { StatusBadge } from './status';
@@ -26,7 +27,7 @@ export function RubricView() {
         title="Scoring rubric"
         description={
           <span className="inline-flex flex-wrap items-center gap-2">
-            What every report is scored on.
+            The built-in dimensions every campaign starts from. Each campaign can change their weights and add its own on its page.
             <Badge variant="outline" className="tabular-nums">
               Rubric {RUBRIC_VERSION}
             </Badge>
@@ -42,7 +43,7 @@ export function RubricView() {
 
       <Panel bodyClassName="space-y-4 p-4 sm:p-5">
         <p className="max-w-3xl text-sm leading-relaxed text-foreground/85">
-          Every report scores these dimensions from 1 to 5, based on how the candidate worked with the coding agent across the sessions they chose to share.
+          Reports score their campaign&apos;s dimensions from 1 to 5, based on how the candidate worked with the coding agent across the sessions they chose to share.
           The overall score is the weighted average of the dimensions scored, so a dimension with weight 1.5 counts half as much again as one with weight 1.
           The descriptions for 1, 3 and 5 show what each level looks like; 2 and 4 sit between them.
         </p>
@@ -91,17 +92,7 @@ export function RubricView() {
                       </span>
                     </AccordionTrigger>
                     <AccordionContent>
-                      <ol className="grid gap-2 pb-1 sm:grid-cols-3">
-                        {([1, 3, 5] as const).map((level) => (
-                          <li key={level} className="rounded-lg border bg-muted/30 p-3">
-                            <div className="mb-1.5 flex items-center gap-2">
-                              <span className="grid size-5 place-items-center rounded-full bg-foreground text-[11px] font-semibold text-background tabular-nums">{level}</span>
-                              <span className="text-xs text-muted-foreground">{level === 1 ? 'Weak' : level === 3 ? 'Typical' : 'Strong'}</span>
-                            </div>
-                            <p className="text-sm leading-snug">{d.anchors[level]}</p>
-                          </li>
-                        ))}
-                      </ol>
+                      <AnchorCards anchors={d.anchors} className="pb-1" />
                     </AccordionContent>
                   </AccordionItem>
                 ))}

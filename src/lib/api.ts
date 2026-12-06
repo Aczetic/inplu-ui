@@ -9,18 +9,23 @@ import * as mock from './mock/api';
 import type {
   AccountUpdate,
   ActivityEvent,
+  AiFilterResult,
   ApplyResult,
   Campaign,
   CampaignLimitsUpdate,
+  CampaignDimension,
   CampaignStatus,
   CandidateStatus,
   CreatedInvite,
   Decision,
   DecisionResult,
+  DimensionUpdate,
+  EnhancedDimension,
   FeedEvent,
   InviteDetail,
   InviteRow,
   NewCampaign,
+  NewDimension,
   PublicCampaign,
   PublicInvite,
   ReportRow,
@@ -106,4 +111,26 @@ export const api = {
   shareCampaign: (id: string, email: string, role: ShareRole): Promise<{ ok: true }> => source.shareCampaign(id, email, role),
   // POST /admin/shares/accept: the share link's token adds the campaign to the account
   acceptShare: (token: string): Promise<{ campaignId: string }> => source.acceptShare(token),
+
+  // A campaign's own rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3"; rules: src/lib/dimensions.ts).
+  // Any member reads it; the owner and admins change it (403 otherwise). Reports already written keep the rubric
+  // they were scored with.
+  // GET /admin/campaigns/:id/dimensions: in order
+  listDimensions: (campaignId: string): Promise<CampaignDimension[]> => source.listDimensions(campaignId),
+  // POST /admin/campaigns/:id/dimensions: a custom dimension at the end. 409 at 20 dimensions.
+  addDimension: (campaignId: string, input: NewDimension): Promise<CampaignDimension> => source.addDimension(campaignId, input),
+  // PATCH /admin/campaigns/:id/dimensions/:dimId: built-ins take only weight (400 otherwise)
+  updateDimension: (campaignId: string, dimensionId: string, update: DimensionUpdate): Promise<CampaignDimension> =>
+    source.updateDimension(campaignId, dimensionId, update),
+  // DELETE /admin/campaigns/:id/dimensions/:dimId: a custom or built-in one. 409 at 3 dimensions.
+  deleteDimension: (campaignId: string, dimensionId: string): Promise<{ ok: true }> => source.deleteDimension(campaignId, dimensionId),
+  // POST /admin/rubric/enhance { name, measures }: the AI helper rewrites a draft dimension (any signed-in account;
+  // 20 an hour). Nothing is stored. 429 too many, 502 the AI failed, 503 not set up. The mock's answer is made up.
+  enhanceDimension: (draft: { name: string; measures: string }): Promise<EnhancedDimension> => source.enhanceDimension(draft),
+
+  // POST /admin/campaigns/:id/ai-filter { query } (any member; rules: src/lib/ai-filter.ts): the campaign's candidates
+  // that match a request in plain words, best first, each with a reason. Can take up to ~45 s. 429 too many (20 an
+  // hour), 502 the AI failed or took too long, 503 not set up: the error's message says which. The mock's answer is
+  // a keyword match on the scores, not AI.
+  aiFilter: (campaignId: string, query: string): Promise<AiFilterResult> => source.aiFilter(campaignId, query),
 };

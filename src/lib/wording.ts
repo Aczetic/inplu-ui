@@ -165,3 +165,19 @@ export function timeAgo(iso: string | null): string {
 export const formatDate = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 export const formatDateTime = (iso: string) =>
   new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+
+// A campaign's rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3"). The backend's 409 messages ("a campaign
+// needs at least 3 dimensions", "a campaign can have at most 20 dimensions") are already plain; they're shown as a
+// sentence.
+export const asSentence = (message: string) => {
+  const text = message.trim();
+  if (!text) return text;
+  return text.charAt(0).toUpperCase() + text.slice(1) + (/[.!?]$/.test(text) ? '' : '.');
+};
+
+// POST /admin/rubric/enhance: 429 { retryAfterSeconds } after 20 rewrites in an hour per account; 503 when the
+// server has no AI key; 502 when the AI's answer didn't come or didn't fit the rules.
+export const enhanceWaitText = (seconds: number) =>
+  `You've asked the AI for a lot of rewrites this hour. Try again in ${plural(Math.max(1, Math.ceil(seconds / 60)), 'minute')}.`;
+export const ENHANCE_FAILED_TEXT = 'The AI couldn’t answer this time. Try again in a moment, or write it yourself.';
+export const ENHANCE_NOT_SET_UP_TEXT = 'The AI helper isn’t set up on this server. Write the dimension yourself; it saves the same way.';

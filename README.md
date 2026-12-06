@@ -85,7 +85,9 @@ On the backend, set `APP_URL` to this site's address, so the links in share, inv
 Leave `NEXT_PUBLIC_DATA_SOURCE` unset (for example on preview deployments) to keep the mock.
 
 The scoring rubric is data, in `src/lib/rubric.ts` (draft v2). Pages render whatever dimensions it lists,
-so the rubric can change without UI work.
+so the rubric can change without UI work. Each campaign gets its own copy, which its owner and admins edit on
+the campaign's page (weights, removing dimensions, their own dimensions with an optional AI rewrite); the rules
+are in `src/lib/dimensions.ts`. Reports keep the rubric they were scored with (`report.rubric`).
 
 ## Status and next steps
 

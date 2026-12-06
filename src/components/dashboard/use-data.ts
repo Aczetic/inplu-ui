@@ -4,7 +4,7 @@
 // revoke) a page calls `invalidate()` so every list on screen reloads.
 import { startTransition, useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import type { Campaign, FeedEvent, InviteRow, User } from '@/lib/types';
+import type { Campaign, CampaignDimension, FeedEvent, InviteRow, User } from '@/lib/types';
 
 const CHANGED = 'inplu:data-changed';
 
@@ -38,7 +38,8 @@ function useLoader<T>(load: () => Promise<T>, initial: T) {
   }, [reload]);
 
   // loadedAt: when the data arrived, for time-relative counts without reading the clock in render.
-  return { data, loading, error, reload, loadedAt };
+  // setData: put in what the API just answered to a change, so the page shows it without waiting for the reload.
+  return { data, setData, loading, error, reload, loadedAt };
 }
 
 export function useInvites() {
@@ -68,4 +69,11 @@ export function useCampaign(id: string) {
 export function useMe() {
   const { data, ...rest } = useLoader<User | null>(api.getMe, null);
   return { me: data, ...rest };
+}
+
+// A campaign's rubric (GET /admin/campaigns/:id/dimensions), in order.
+export function useDimensions(campaignId: string) {
+  const load = useCallback(() => api.listDimensions(campaignId), [campaignId]);
+  const { data, setData, ...rest } = useLoader<CampaignDimension[]>(load, []);
+  return { dimensions: data, setDimensions: setData, ...rest };
 }

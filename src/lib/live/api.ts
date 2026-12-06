@@ -4,7 +4,8 @@
 //
 // Where the backend's shapes differ from src/lib/types.ts, they are adapted here:
 // - candidateEmail and role can be null in the backend; the UI gets '' instead.
-// - list rows' report has null verdicts until done, and `scores` instead of `overall`.
+// - list rows' report has null verdicts until done, and `scores` and `rubric` (the snapshot it was scored with)
+//   instead of `overall`, which is worked out here exactly like the report page (reportOverall in src/lib/rubric.ts).
 // - GET /admin/invites/:id has no openedAt, acceptedAt or lastActivityAt; they come from the list row.
 // - campaignId is null outside a campaign; the UI leaves it out instead.
 // - decision, decidedAt, lastEmailedAt, candidateName and the account's settings may be missing from a backend that
@@ -14,16 +15,21 @@
 // leaves them out.
 
 import { checkAccountUpdate, checkInvitees, cleanInvitees } from '../account';
+import { checkAiFilterQuery } from '../ai-filter';
 import { EMAIL_NOT_SENT } from '../auth';
 import { asClosedReason, checkLimits } from '../campaign';
 import { ApiError } from '../mock/api';
-import { overallScore, type DimensionId } from '../rubric';
-import { INVITE_CLOSED_TEXT, resendWaitText } from '../wording';
+import { checkDimension, checkEnhanceDraft, checkNewDimension, cleanDimension } from '../dimensions';
+import { reportOverall } from '../rubric';
+import { plural } from '../stage';
+import { asSentence, ENHANCE_FAILED_TEXT, ENHANCE_NOT_SET_UP_TEXT, enhanceWaitText, INVITE_CLOSED_TEXT, resendWaitText } from '../wording';
 import type {
   AccountUpdate,
   ActivityEvent,
+  AiFilterResult,
   ApplyResult,
   Campaign,
+  CampaignDimension,
   CampaignLimitsUpdate,
   CampaignStatus,
   CandidateState,
@@ -31,17 +37,21 @@ import type {
   CreatedInvite,
   Decision,
   DecisionResult,
+  DimensionUpdate,
+  EnhancedDimension,
   FeedEvent,
   InviteDetail,
   InviteRow,
   InviteStatus,
   Isolation,
   NewCampaign,
+  NewDimension,
   PublicCampaign,
   PublicInvite,
   ReportRow,
   ReportStatus,
   SecretHygiene,
+  RubricEntry,
   ShareRole,
   User,
 } from '../types';
@@ -113,7 +123,8 @@ type BackendInviteRow = Omit<InviteRow, 'candidateEmail' | 'candidateName' | 'ro
     status: ReportStatus;
     secretHygiene: SecretHygiene | null;
     isolation: Isolation | null;
-    scores?: Partial<Record<DimensionId, number>> | null; // coming soon; may be missing
+    scores?: Partial<Record<string, number>> | null; // rubric v2 reports only
+    rubric?: RubricEntry[] | null; // the dimensions and weights it was scored with; reports from before have none
   } | null;
 };
 
@@ -124,13 +135,17 @@ type BackendInviteDetail = Omit<InviteDetail, 'candidateEmail' | 'candidateName'
 
 type BackendFeedEvent = ActivityEvent & { invite: { id: string; candidateEmail: string | null; candidateName?: string | null; role: string | null } };
 
-function toInviteRow(row: BackendInviteRow): InviteRow {
+// campaignDimensions: the keys of the row's campaign, for a report without its own rubric (the report page counts
+// only the campaign's built-in dimensions then).
+function toInviteRow(row: BackendInviteRow, campaignDimensions?: string[]): InviteRow {
   let report: InviteRow['report'] = null;
   if (row.report) {
     report = { status: row.report.status };
     if (row.report.secretHygiene) report.secretHygiene = row.report.secretHygiene;
     if (row.report.isolation) report.isolation = row.report.isolation;
-    const overall = row.report.scores ? overallScore(row.report.scores) : null;
+    const rubric = Array.isArray(row.report.rubric) && row.report.rubric.length ? row.report.rubric : undefined;
+    if (rubric) report.rubric = rubric;
+    const overall = row.report.scores ? reportOverall({ evaluation: { scores: row.report.scores }, rubric }, campaignDimensions) : null;
     if (overall !== null) report.overall = overall;
   }
   return {
@@ -162,10 +177,15 @@ function toUser(user: BackendUser): User {
 // API
 // ---------------------------------------------------------------------------------------------
 
-// GET /admin/invites: newest first.
+// GET /admin/invites: newest first. A report with its own rubric snapshot is scored with it; an older one (no
+// snapshot) with the built-in weights over its campaign's dimensions, which needs the campaigns: they're asked for
+// only then.
 export async function listInvites(): Promise<InviteRow[]> {
   const rows = await call<BackendInviteRow[]>('GET', 'invites');
-  return rows.map(toInviteRow);
+  const needCampaigns = rows.some((r) => r.campaignId && r.report?.scores && !r.report.rubric?.length);
+  const campaigns = needCampaigns ? await listCampaigns().catch(() => []) : [];
+  const dimensionsOf = new Map(campaigns.map((c) => [c.id, c.dimensions]));
+  return rows.map((row) => toInviteRow(row, row.campaignId ? dimensionsOf.get(row.campaignId) : undefined));
 }
 
 // GET /admin/invites/:id (null for an unknown id). The progress times come from the list row.
@@ -517,4 +537,89 @@ export async function acceptShare(token: string): Promise<{ campaignId: string }
       400: 'This link has expired, was already used, or was sent to a different email address. Ask the person who shared the campaign to send it again.',
     },
   });
+}
+
+// ---------------------------------------------------------------------------------------------
+// A campaign's own rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3"). Each change is checked here first
+// (src/lib/dimensions.ts), so a refusal reads as a sentence; the backend's 409 messages (at least 3, at most 20
+// dimensions) are shown as they come.
+// ---------------------------------------------------------------------------------------------
+
+const DIMENSION_MESSAGES: Record<number, Message> = {
+  400: 'That wasn’t accepted. Check the fields and try again.',
+  403: 'Only the campaign’s owner or an admin can change its rubric.',
+  404: 'This dimension or campaign wasn’t found. It may have been removed; reload the page.',
+  409: (data) => (typeof data?.message === 'string' ? asSentence(data.message) : 'That change would leave the campaign with too few or too many dimensions.'),
+};
+
+const dimensionPath = (campaignId: string, dimensionId?: string) =>
+  `campaigns/${encodeURIComponent(campaignId)}/dimensions${dimensionId ? `/${encodeURIComponent(dimensionId)}` : ''}`;
+
+// GET /admin/campaigns/:id/dimensions: in position order.
+export async function listDimensions(campaignId: string): Promise<CampaignDimension[]> {
+  const { dimensions } = await call<{ dimensions: CampaignDimension[] }>('GET', dimensionPath(campaignId), { messages: { 404: 'No campaign with this id.' } });
+  return dimensions;
+}
+
+// POST /admin/campaigns/:id/dimensions: 201 with the new custom dimension (at the end).
+export async function addDimension(campaignId: string, input: NewDimension): Promise<CampaignDimension> {
+  const dimension = cleanDimension(input);
+  const problem = checkNewDimension(dimension);
+  if (problem) throw new ApiError(400, problem.message);
+  return call('POST', dimensionPath(campaignId), { body: dimension, messages: DIMENSION_MESSAGES });
+}
+
+// PATCH /admin/campaigns/:id/dimensions/:dimId: the updated dimension. Built-ins take only `weight`.
+export async function updateDimension(campaignId: string, dimensionId: string, update: DimensionUpdate): Promise<CampaignDimension> {
+  const changes = cleanDimension(update);
+  const problem = checkDimension(changes);
+  if (problem) throw new ApiError(400, problem.message);
+  return call('PATCH', dimensionPath(campaignId, dimensionId), { body: changes, messages: DIMENSION_MESSAGES });
+}
+
+// DELETE /admin/campaigns/:id/dimensions/:dimId: { ok: true }. Sent without a body (the route handler passes none on).
+export async function deleteDimension(campaignId: string, dimensionId: string): Promise<{ ok: true }> {
+  await call('DELETE', dimensionPath(campaignId, dimensionId), { messages: DIMENSION_MESSAGES });
+  return { ok: true };
+}
+
+// POST /admin/rubric/enhance { name, measures }: the AI's rewrite (name, measures and all three levels). Nothing is
+// stored; the page shows it next to the draft, and only "Use suggestion" puts it in the form.
+export async function enhanceDimension(draft: { name: string; measures: string }): Promise<EnhancedDimension> {
+  const problem = checkEnhanceDraft(draft);
+  if (problem) throw new ApiError(400, problem);
+  return call('POST', 'rubric/enhance', {
+    body: { name: draft.name.trim(), measures: draft.measures.trim() },
+    messages: {
+      429: (data) => enhanceWaitText(typeof data?.retryAfterSeconds === 'number' ? data.retryAfterSeconds : 3600),
+      502: ENHANCE_FAILED_TEXT,
+      503: ENHANCE_NOT_SET_UP_TEXT,
+    },
+  });
+}
+
+// POST /admin/campaigns/:id/ai-filter { query }: invite ids in the campaign, best match first, with reasons. The
+// backend's messages for 400, 429 and 502 are already plain ("the AI filter took too long; try a simpler request"),
+// so they're shown as sentences; 503 means the server has no AI key.
+export async function aiFilter(campaignId: string, query: string): Promise<AiFilterResult> {
+  const problem = checkAiFilterQuery(query);
+  if (problem) throw new ApiError(400, problem);
+  const backendMessage = (fallback: string) => (data: Record<string, unknown> | null) => (typeof data?.message === 'string' ? asSentence(data.message) : fallback);
+  const answer = await call<Partial<AiFilterResult>>('POST', `campaigns/${encodeURIComponent(campaignId)}/ai-filter`, {
+    body: { query: query.trim() },
+    messages: {
+      400: 'That request wasn’t accepted. Describe the candidates in 3 to 500 characters.',
+      404: 'This campaign wasn’t found, or it isn’t shared with you.',
+      429: (data) =>
+        typeof data?.retryAfterSeconds === 'number'
+          ? `${asSentence(typeof data.message === 'string' ? data.message : 'Too many AI requests this hour')} You can ask again in about ${plural(Math.max(1, Math.ceil(data.retryAfterSeconds / 60)), 'minute')}.`
+          : backendMessage('Too many AI requests this hour. Try again later.')(data),
+      502: backendMessage('The AI filter couldn’t answer. Try again in a moment.'),
+      503: backendMessage('The AI filter isn’t set up on this server.'),
+    },
+  });
+  const candidates = Array.isArray(answer.candidates)
+    ? answer.candidates.filter((c): c is { id: string; reason: string } => typeof c?.id === 'string').map((c) => ({ id: c.id, reason: typeof c.reason === 'string' ? c.reason : '' }))
+    : [];
+  return { candidates, ...(typeof answer.note === 'string' && answer.note ? { note: answer.note } : {}) };
 }

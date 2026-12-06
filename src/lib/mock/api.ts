@@ -4,15 +4,19 @@
 // call acts for one demo account (ME in ./data.ts).
 
 import { canAdminCampaign, canDeleteCampaign, canDeleteInvite, canEditCampaign, checkAccountUpdate, checkInvitees, checkPersonName, cleanInvitees, cleanRoles } from '../account';
+import { checkAiFilterQuery } from '../ai-filter';
 import { checkLimits, closedReason, seatsTaken } from '../campaign';
+import { checkDimension, checkEnhanceDraft, checkNewDimension, cleanDimension, DIMENSION_NAME_MAX, MAX_CAMPAIGN_DIMENSIONS } from '../dimensions';
 import { chosenDimensions, MIN_CAMPAIGN_DIMENSIONS, reportOverall } from '../rubric';
 import { canRetryReport, isFlagged, resendWaitSeconds } from '../stage';
-import { INVITE_CLOSED_TEXT, resendWaitText } from '../wording';
+import { enhanceWaitText, INVITE_CLOSED_TEXT, resendWaitText } from '../wording';
 import type {
   AccountUpdate,
   ActivityEvent,
+  AiFilterResult,
   ApplyResult,
   Campaign,
+  CampaignDimension,
   CampaignLimitsUpdate,
   CampaignStatus,
   CandidateStatus,
@@ -20,10 +24,13 @@ import type {
   CreatedInvite,
   Decision,
   DecisionResult,
+  DimensionUpdate,
+  EnhancedDimension,
   FeedEvent,
   InviteDetail,
   InviteRow,
   NewCampaign,
+  NewDimension,
   PublicCampaign,
   PublicInvite,
   ReportRow,
@@ -141,7 +148,10 @@ const retriedAt = new Map<string, number>(); // inviteId -> when the retry was q
 function finishReport(inv: MockInvite, now: string) {
   if (!inv.reportRow) return;
   if (!inv.pendingReport) return;
-  const report = { ...inv.pendingReport, generatedAt: now };
+  // Like the backend, a newly written report keeps the rubric it was scored with: its campaign's dimensions now.
+  const campaign = inv.campaignId ? findCampaign(inv.campaignId) : undefined;
+  const rubric = campaign ? dimensionsOf(campaign).map((d) => ({ key: d.key, name: d.name, weight: d.weight, builtin: d.builtin })) : inv.pendingReport.rubric;
+  const report = { ...inv.pendingReport, rubric, generatedAt: now };
   inv.reportRow = { status: 'done', report, error: null, model: report.model, rubricVersion: report.rubricVersion, updatedAt: now };
   pushEvent(inv, 'analysis_done', { model: report.model }, now);
 }
@@ -623,6 +633,7 @@ export async function createCampaign(input: NewCampaign): Promise<Campaign> {
     maxCandidates: limits.maxCandidates,
   };
   CAMPAIGNS.unshift(campaign);
+  dimensionsOf(campaign); // its own copy of the chosen built-ins
   return clone(toCampaign(campaign));
 }
 
@@ -669,6 +680,7 @@ export async function deleteCampaign(id: string): Promise<{ ok: true }> {
     INVITES.splice(i, 1);
   }
   CAMPAIGNS.splice(CAMPAIGNS.indexOf(c), 1);
+  DIMENSIONS_BY_CAMPAIGN.delete(id);
   return { ok: true };
 }
 
@@ -691,4 +703,197 @@ export async function acceptShare(token: string): Promise<{ campaignId: string }
   const shared = CAMPAIGNS.find((c) => c.access !== 'owner') ?? CAMPAIGNS[0];
   if (!token.trim() || !shared) throw new ApiError(400, 'This share link isn’t valid.');
   return { campaignId: shared.id };
+}
+
+// ---------------------------------------------------------------------------------------------
+// A campaign's own rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3"), with the backend's rules
+// (src/lib/dimensions.ts) and order of checks: 404 campaign → 403 → 404 dimension → 400 → 409.
+// ---------------------------------------------------------------------------------------------
+
+// Each campaign's dimensions, made on first use from its built-in keys (the rubric's text and default weights),
+// like the backend's back-fill. Every change writes the keys back to the campaign's `dimensions`.
+const DIMENSIONS_BY_CAMPAIGN = new Map<string, CampaignDimension[]>();
+
+function dimensionsOf(c: MockCampaign): CampaignDimension[] {
+  let rows = DIMENSIONS_BY_CAMPAIGN.get(c.id);
+  if (!rows) {
+    const at = c.createdAt;
+    rows = chosenDimensions(c.dimensions).map((d, i) => ({
+      id: newId(),
+      key: d.id,
+      name: d.name,
+      measures: d.measures,
+      anchors: { ...d.anchors },
+      weight: d.weight,
+      builtin: true,
+      position: i,
+      createdAt: at,
+      updatedAt: at,
+    }));
+    DIMENSIONS_BY_CAMPAIGN.set(c.id, rows);
+  }
+  return rows;
+}
+
+function saveDimensions(c: MockCampaign, rows: CampaignDimension[]) {
+  DIMENSIONS_BY_CAMPAIGN.set(c.id, rows);
+  c.dimensions = rows.map((d) => d.key);
+}
+
+// The campaign, for a change to its rubric: 404 unknown, 403 below admin.
+function campaignToChange(id: string): MockCampaign {
+  const c = findCampaign(id);
+  if (!c) throw new ApiError(404, 'No campaign with this id.');
+  if (!canAdminCampaign(c.access)) throw new ApiError(403, 'Only the campaign’s owner or an admin can change its rubric.');
+  return c;
+}
+
+const findDimension = (c: MockCampaign, dimensionId: string) => {
+  const d = dimensionsOf(c).find((row) => row.id === dimensionId);
+  if (!d) throw new ApiError(404, 'This dimension or campaign wasn’t found. It may have been removed; reload the page.');
+  return d;
+};
+
+// GET /admin/campaigns/:id/dimensions: any member.
+export async function listDimensions(campaignId: string): Promise<CampaignDimension[]> {
+  await delay();
+  const c = findCampaign(campaignId);
+  if (!c) throw new ApiError(404, 'No campaign with this id.');
+  return clone(dimensionsOf(c));
+}
+
+// POST /admin/campaigns/:id/dimensions: a custom dimension (key custom_ + 8 hex) at the end. 409 at 20.
+export async function addDimension(campaignId: string, input: NewDimension): Promise<CampaignDimension> {
+  await delay();
+  const c = campaignToChange(campaignId);
+  const fields = cleanDimension(input);
+  const problem = checkNewDimension(fields);
+  if (problem) throw new ApiError(400, problem.message);
+  const rows = dimensionsOf(c);
+  if (rows.length >= MAX_CAMPAIGN_DIMENSIONS) throw new ApiError(409, `A campaign can have at most ${MAX_CAMPAIGN_DIMENSIONS} dimensions.`);
+  const at = nowIso();
+  const row: CampaignDimension = {
+    id: newId(),
+    key: `custom_${newId().replace(/-/g, '').slice(0, 8)}`,
+    name: fields.name,
+    measures: fields.measures,
+    anchors: fields.anchors ?? null,
+    weight: fields.weight,
+    builtin: false,
+    position: rows.length ? Math.max(...rows.map((d) => d.position)) + 1 : 0,
+    createdAt: at,
+    updatedAt: at,
+  };
+  saveDimensions(c, [...rows, row]);
+  return clone(row);
+}
+
+// PATCH /admin/campaigns/:id/dimensions/:dimId: fields left out keep their value, anchors: null clears them.
+// Built-ins: any text field refuses the whole change (400).
+export async function updateDimension(campaignId: string, dimensionId: string, update: DimensionUpdate): Promise<CampaignDimension> {
+  await delay();
+  const c = campaignToChange(campaignId);
+  const row = findDimension(c, dimensionId);
+  const changes = cleanDimension(update);
+  const problem = checkDimension(changes);
+  if (problem) throw new ApiError(400, problem.message);
+  const { weight, ...text } = changes;
+  if (row.builtin && Object.values(text).some((v) => v !== undefined)) {
+    throw new ApiError(400, 'Only the weight of a built-in dimension can change. Add a custom dimension to score something else.');
+  }
+  Object.assign(row, Object.fromEntries(Object.entries(text).filter(([, v]) => v !== undefined)));
+  if (weight !== undefined) row.weight = weight;
+  row.updatedAt = nowIso();
+  return clone(row);
+}
+
+// DELETE /admin/campaigns/:id/dimensions/:dimId: a custom or built-in one. 409 when only 3 are left.
+export async function deleteDimension(campaignId: string, dimensionId: string): Promise<{ ok: true }> {
+  await delay();
+  const c = campaignToChange(campaignId);
+  const row = findDimension(c, dimensionId);
+  const rows = dimensionsOf(c);
+  if (rows.length <= MIN_CAMPAIGN_DIMENSIONS) throw new ApiError(409, `A campaign needs at least ${MIN_CAMPAIGN_DIMENSIONS} dimensions.`);
+  saveDimensions(c, rows.filter((d) => d !== row));
+  return { ok: true };
+}
+
+// POST /admin/rubric/enhance. THE MOCK HAS NO AI: it tidies the draft with a fixed template (the same draft always
+// gives the same answer), so the page's suggestion flow can be tried. The campaign page says it's demo text.
+// 20 rewrites an hour, like the backend (429).
+const enhanceCalls: number[] = [];
+export async function enhanceDimension(draft: { name: string; measures: string }): Promise<EnhancedDimension> {
+  await delay();
+  const problem = checkEnhanceDraft(draft);
+  if (problem) throw new ApiError(400, problem);
+  const now = Date.now();
+  while (enhanceCalls.length && now - enhanceCalls[0] > 3_600_000) enhanceCalls.shift();
+  if (enhanceCalls.length >= 20) throw new ApiError(429, enhanceWaitText((enhanceCalls[0] + 3_600_000 - now) / 1000));
+  enhanceCalls.push(now);
+
+  const plain = (text: string) => text.replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();
+  const measures = plain(draft.measures);
+  const name = plain(draft.name) || measures.split(' ').slice(0, 4).join(' ');
+  const title = (name.charAt(0).toUpperCase() + name.slice(1)).slice(0, DIMENSION_NAME_MAX).trim();
+  const topic = title.toLowerCase();
+  const detail = measures ? (/[.!?]$/.test(measures) ? measures : `${measures}.`) : `How the candidate handles ${topic}.`;
+  return {
+    name: title,
+    measures: `${detail} Look for it in the candidate's prompts and in what they do with the agent's work: what they ask for, what they check and what they change.`.slice(0, 1000),
+    anchors: {
+      1: `No sign of ${topic} in the sessions; the agent's output is taken as it comes.`.slice(0, 300),
+      3: `Some attention to ${topic}, but only now and then or after something went wrong.`.slice(0, 300),
+      5: `Clear, steady attention to ${topic} throughout, stated before the work starts.`.slice(0, 300),
+    },
+  };
+}
+
+// POST /admin/campaigns/:id/ai-filter. THE MOCK HAS NO AI: it matches keywords in the request against the finished
+// reports' scores (dimension names, "strong"/"weak", secrets, staying in the project), always the same way, so the
+// page's flow can be tried. Its reasons start with "Demo match", and the page says it's demo data. Any member; 404
+// unknown campaign; 20 an hour (429).
+const aiFilterCalls: number[] = [];
+export async function aiFilter(campaignId: string, query: string): Promise<AiFilterResult> {
+  await new Promise((resolve) => setTimeout(resolve, 900)); // a little slower, so the working state shows
+  const problem = checkAiFilterQuery(query);
+  if (problem) throw new ApiError(400, problem);
+  const c = findCampaign(campaignId);
+  if (!c) throw new ApiError(404, 'This campaign wasn’t found, or it isn’t shared with you.');
+  const now = Date.now();
+  while (aiFilterCalls.length && now - aiFilterCalls[0] > 3_600_000) aiFilterCalls.shift();
+  if (aiFilterCalls.length >= 20) throw new ApiError(429, 'Too many AI filter requests this hour; try again later.');
+  aiFilterCalls.push(now);
+
+  const text = query.toLowerCase();
+  const weak = /\b(weak|low|poor|bad|struggl)/.test(text);
+  // A dimension counts as mentioned by its full name or its first word ("verification", "scope", "critical").
+  const mentioned = dimensionsOf(c).filter((d) => {
+    const name = d.name.toLowerCase();
+    return text.includes(name) || text.includes(name.split(/[\s-]/)[0]);
+  });
+  const wantsCleanSecrets = /secret/.test(text) && /\b(no|without|clean|never)\b/.test(text);
+  const wantsOutside = /(outside|left the project|isolation)/.test(text);
+
+  const matches = INVITES.filter((inv) => inv.campaignId === c.id && inv.reportRow?.status === 'done' && inv.reportRow.report).flatMap((inv) => {
+    const report = inv.reportRow!.report!;
+    const scores = report.evaluation.scores;
+    const overall = toRow(inv).report?.overall ?? null;
+    if (wantsCleanSecrets && report.secretHygiene !== 'green') return [];
+    if (wantsOutside && report.isolation !== 'violated') return [];
+    const hits = mentioned.map((d) => ({ d, score: scores[d.key] }));
+    if (hits.some((h) => typeof h.score !== 'number' || (weak ? h.score > 2 : h.score < 4))) return [];
+    if (!hits.length && !wantsCleanSecrets && !wantsOutside && (overall === null || (weak ? overall > 2.5 : overall < 3.5))) return [];
+    const key = hits.length ? hits.reduce((sum, h) => sum + (h.score as number), 0) : (overall ?? 0);
+    const why = hits.length ? hits.map((h) => `${h.d.name} ${h.score}/5`).join(', ') : `overall ${overall?.toFixed(1) ?? 'not scored'}`;
+    const checks = [wantsCleanSecrets && 'no secrets found', wantsOutside && 'touched files outside the project'].filter(Boolean).join(', ');
+    return [{ id: inv.id, key, reason: `Demo match: ${[why, checks].filter(Boolean).join('; ')}.` }];
+  });
+  matches.sort((a, b) => (weak ? a.key - b.key : b.key - a.key));
+  const understood = mentioned.length > 0 || wantsCleanSecrets || wantsOutside;
+  const note = !matches.length
+    ? 'Demo data: no finished report matched the keywords in this request.'
+    : !understood
+      ? 'Demo data: the mock only understands dimension names, strong or weak, secrets and staying in the project, so it listed the strongest overall scores.'
+      : undefined;
+  return { candidates: matches.map(({ id, reason }) => ({ id, reason })), ...(note ? { note } : {}) };
 }

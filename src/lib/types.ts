@@ -28,7 +28,9 @@ export type InviteRow = {
   acceptedAt: string | null; // current terms accepted
   sessions: number;
   lastActivityAt: string | null;
-  report: { status: ReportStatus; secretHygiene?: SecretHygiene; isolation?: Isolation; overall?: number } | null;
+  // overall: the finished report's weighted score, worked out by the data source with the report's own rubric
+  // snapshot (rubric) when it has one, like the report page (src/lib/rubric.ts reportOverall).
+  report: { status: ReportStatus; secretHygiene?: SecretHygiene; isolation?: Isolation; overall?: number; rubric?: RubricEntry[] } | null;
   campaignId?: string; // missing for invites outside a campaign
   decision: Decision | null; // null until a recruiter decides; final once made
   decidedAt: string | null;
@@ -189,12 +191,13 @@ export type Campaign = {
   name: string; // e.g. "Senior Backend Engineer, Q1"
   role: string; // the job role, e.g. "Backend Engineer"
   candidateText: string; // shown to candidates who open the careers-page link
-  // At least MIN_CAMPAIGN_DIMENSIONS keys: built-in ids from src/lib/rubric.ts (in rubric order), and possibly the
-  // campaign's own dimensions (custom_ + 8 hex), which the web app doesn't know by name: pages skip or count them.
+  // The keys of its dimensions in order (MIN_CAMPAIGN_DIMENSIONS to MAX_CAMPAIGN_DIMENSIONS): built-in ids from
+  // src/lib/rubric.ts and the campaign's own (custom_ + 8 hex). Names, text and weights: CampaignDimension.
   dimensions: string[];
   status: CampaignStatus; // closed: no new candidates can start; existing ones keep their reports
   createdAt: string;
-  lockedAt: string | null; // first submission; the dimensions can't change after it
+  // First submission. The rubric can still change after it: every report keeps the rubric it was scored with.
+  lockedAt: string | null;
   link: string; // careers-page link, relative: /start?c=<id>
   // processing: reports queued or running
   counts: { applied: number; processing: number; submitted: number; reportsReady: number; flagged: number };
@@ -211,3 +214,33 @@ export type NewCampaign = Pick<Campaign, 'name' | 'role' | 'candidateText' | 'di
 
 // PATCH /admin/campaigns/:id (owner or admin): fields left out keep their value, null clears.
 export type CampaignLimitsUpdate = Partial<Pick<Campaign, 'expiresAt' | 'maxCandidates'>>;
+
+// One dimension of a campaign's own rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3"; rules:
+// src/lib/dimensions.ts). Creating a campaign copies the chosen built-ins; owners and admins then change weights,
+// remove dimensions and add their own. builtin: the key is a src/lib/rubric.ts id and only `weight` can change.
+export type DimensionAnchors = { 1: string; 3: string; 5: string };
+export type CampaignDimension = {
+  id: string;
+  key: string; // a built-in id, or custom_ + 8 hex
+  name: string;
+  measures: string; // how to measure it
+  anchors: DimensionAnchors | null; // what 1, 3 and 5 look like; custom ones may have none
+  weight: number; // 0.5–3 in steps of 0.5
+  builtin: boolean;
+  position: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+// POST /admin/campaigns/:id/dimensions: a custom dimension, added at the end.
+export type NewDimension = { name: string; measures: string; anchors: DimensionAnchors | null; weight: number };
+// PATCH /admin/campaigns/:id/dimensions/:dimId: fields left out keep their value; anchors: null clears them.
+// Built-ins: weight only.
+export type DimensionUpdate = Partial<NewDimension>;
+// POST /admin/rubric/enhance: the AI helper's rewrite of a draft, already within the rules, so it can be saved as is.
+export type EnhancedDimension = { name: string; measures: string; anchors: DimensionAnchors };
+
+// POST /admin/campaigns/:id/ai-filter (eval-backend docs/ACCOUNTS.md "Round 2, phase 4"): invite ids in the campaign,
+// best match first, each with a one-line reason; note: a sentence when nothing matched or the request couldn't be
+// applied (it can come with candidates too).
+export type AiFilterResult = { candidates: { id: string; reason: string }[]; note?: string };

@@ -18,6 +18,5 @@ Strike an item through (or delete it) when it's done.
   `src/app/(marketing)/start/page.tsx`.
 - **Invites into a campaign.** "Invite candidates" can't pick a campaign yet (`createInvites` has no
   `campaignId`). Where: `src/components/dashboard/invites.tsx`.
-- **Edit a campaign's rubric before it locks.** Only possible at creation today. Where: campaign page.
 - **Overview by campaign.** The average score mixes rubrics ("across all campaigns"); a per-campaign
   breakdown would be fairer. Where: `src/components/dashboard/overview.tsx`.
