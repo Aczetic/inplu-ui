@@ -5,6 +5,7 @@ import { CheckList } from '@/components/marketing/check-list';
 import { FaqList, type FaqItem } from '@/components/marketing/faq-list';
 import { HeroReportCard } from '@/components/marketing/hero-report-card';
 import { HowItWorksSteps } from '@/components/marketing/how-it-works';
+import { MeasureTiles } from '@/components/marketing/measure-tiles';
 import { NextStepsPanel } from '@/components/marketing/next-steps-panel';
 import { DEMO_HREF } from '@/components/marketing/nav-links';
 import { ReportPreview } from '@/components/marketing/report-preview';
@@ -12,7 +13,7 @@ import { Reveal } from '@/components/marketing/reveal';
 import { SectionHeading } from '@/components/marketing/section-heading';
 import { Button } from '@/components/ui/button';
 import { PRODUCT_NAME, PRODUCT_TAGLINE, CONTACT_EMAIL } from '@/lib/brand';
-import { CATEGORIES, COMPUTED_CHECKS, DIMENSIONS, type CategoryId } from '@/lib/rubric';
+import { CATEGORIES, COMPUTED_CHECKS, DIMENSIONS } from '@/lib/rubric';
 
 export const metadata: Metadata = {
   title: { absolute: `${PRODUCT_NAME}: ${PRODUCT_TAGLINE}` },
@@ -213,7 +214,6 @@ const CHECK_TONES: Record<string, string> = {
 };
 
 function WhatWeMeasure() {
-  const categories = Object.entries(CATEGORIES) as [CategoryId, (typeof CATEGORIES)[CategoryId]][];
   return (
     <section id="what-we-measure" aria-labelledby="measure-title" className="scroll-mt-16 border-t">
       <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
@@ -226,24 +226,7 @@ function WhatWeMeasure() {
           />
         </Reveal>
 
-        <div className="mt-12 grid gap-4 md:grid-cols-2">
-          {categories.map(([id, category], i) => (
-            <Reveal key={id} delay={(i % 2) * 0.08} className="h-full">
-              <article className="h-full rounded-2xl border bg-card p-6 transition-[transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-[0_16px_32px_-20px_rgb(0_0_0/0.25)]">
-                <h3 className="text-lg font-semibold tracking-tight">{category.name}</h3>
-                <p className="mt-1 text-sm text-muted-foreground">{category.description}</p>
-                <ul className="mt-5 divide-y border-t">
-                  {DIMENSIONS.filter((d) => d.category === id).map((d) => (
-                    <li key={d.id} className="py-3.5">
-                      <p className="text-[15px] font-medium">{d.name}</p>
-                      <p className="mt-0.5 text-sm text-pretty text-muted-foreground">{d.measures}</p>
-                    </li>
-                  ))}
-                </ul>
-              </article>
-            </Reveal>
-          ))}
-        </div>
+        <MeasureTiles />
 
         <Reveal className="mt-14">
           <h3 className="text-lg font-semibold tracking-tight">Two checks, measured directly</h3>
