@@ -1,18 +1,21 @@
 'use client';
 
-import { ArrowDownWideNarrow, FileText, Search, UserPlus, Users, X } from 'lucide-react';
+import { ArrowDownWideNarrow, FileText, MoreHorizontal, Search, Trash2, UserPlus, Users, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { canDeleteInvite } from '@/lib/account';
 import { inviteStage, plural, STAGE_FILTERS, type Stage, type StageKey } from '@/lib/stage';
 import type { InviteRow } from '@/lib/types';
 import { timeAgo } from '@/lib/wording';
+import { DeleteCandidateDialog } from './delete-dialogs';
 import { FadeIn, staggerChild, staggerParent } from './motion';
 import { EmptyState, PageHeader } from './page-header';
 import { DecisionBadge, displayName, IsolationBadge, Score, StageBadge, StageProgress } from './status';
@@ -49,6 +52,7 @@ export function CandidatesTable() {
   const campaignFilter = campaigns.some((c) => c.id === urlCampaign) ? urlCampaign : 'all';
   const campaignName = campaigns.find((c) => c.id === campaignFilter)?.name ?? 'All campaigns';
 
+  const [deleting, setDeleting] = useState<{ inv: InviteRow; name: string } | null>(null); // the row menu's "Delete candidate"
   const [q, setQ] = useState(urlQ);
   // Keep the box in step when the top-bar search changes ?q=.
   const [lastUrlQ, setLastUrlQ] = useState(urlQ);
@@ -281,14 +285,34 @@ export function CandidatesTable() {
                     <time dateTime={inv.lastActivityAt ?? inv.createdAt}>{timeAgo(inv.lastActivityAt ?? inv.createdAt)}</time>
                   </TableCell>
                   <TableCell className="pr-4 text-right">
-                    {inv.report?.status === 'done' && (
-                      <Button asChild variant="outline" size="xs" onClick={(e) => e.stopPropagation()}>
-                        <Link href={`/dashboard/candidates/${inv.id}#report`} aria-label={`Open report for ${name}`}>
-                          <FileText aria-hidden />
-                          Open report
-                        </Link>
-                      </Button>
-                    )}
+                    <div className="flex items-center justify-end gap-1">
+                      {inv.report?.status === 'done' && (
+                        <Button asChild variant="outline" size="xs" onClick={(e) => e.stopPropagation()}>
+                          <Link href={`/dashboard/candidates/${inv.id}#report`} aria-label={`Open report for ${name}`}>
+                            <FileText aria-hidden />
+                            Open report
+                          </Link>
+                        </Button>
+                      )}
+                      {canDeleteInvite(inv.campaignId, campaigns) && (
+                        // The row opens the candidate on click; the menu and its item must not.
+                        <span onClick={(e) => e.stopPropagation()}>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="ghost" size="icon-xs" aria-label={`More actions for ${name}`}>
+                                <MoreHorizontal aria-hidden />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem variant="destructive" onSelect={() => setDeleting({ inv, name })}>
+                                <Trash2 aria-hidden />
+                                Delete candidate
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </span>
+                      )}
+                    </div>
                   </TableCell>
                 </motion.tr>
               ))}
@@ -297,6 +321,10 @@ export function CandidatesTable() {
         </Table>
         {!loading && shown.length === 0 && <Empty filtered={filtered} />}
       </div>
+
+      {deleting && (
+        <DeleteCandidateDialog key={deleting.inv.id} invite={deleting.inv} name={deleting.name} open onOpenChange={(open) => !open && setDeleting(null)} />
+      )}
 
       {/* Phones: stacked cards */}
       <div className="md:hidden">

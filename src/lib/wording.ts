@@ -2,7 +2,7 @@
 // locations and tools (ported from the old UI's common.js). Pages never show a raw code.
 
 import { plural } from './stage';
-import type { ActivityEvent, Decision, Location } from './types';
+import type { ActivityEvent, ClosedReason, Decision, Location } from './types';
 
 export const REJECT_REASONS: Record<string, string> = {
   too_large: 'Session too large to share',
@@ -100,6 +100,28 @@ export function alreadyInvitedText(answer: { alreadyInvited: boolean; retryAfter
     ? 'You already have an invite code. Check your email — you can ask again in a couple of minutes.'
     : 'You already have an invite code. We’ve sent it to your email again.';
 }
+
+// Why a campaign takes no new candidates (ClosedReason; the rule: src/lib/campaign.ts), in three voices:
+// - CANDIDATE_CLOSED_TEXT: for candidates on the careers-page link and the downloads page;
+// - INVITE_CLOSED_TEXT: for a recruiter whose invite was refused (POST /admin/invites 409);
+// - CAMPAIGN_CLOSED_NOTE: under a campaign's link on its page.
+export const CANDIDATE_CLOSED_TEXT: Record<ClosedReason, string> = {
+  closed: 'This opening isn’t taking new candidates.',
+  expired: 'This opening has closed.',
+  full: 'This opening is full.',
+};
+
+export const INVITE_CLOSED_TEXT: Record<ClosedReason, string> = {
+  closed: 'That campaign has expired. Reopen it to invite candidates.',
+  expired: 'That campaign has passed its end date. Change the date to invite more candidates.',
+  full: 'That campaign has reached its candidate limit. Raise the limit to invite more.',
+};
+
+export const CAMPAIGN_CLOSED_NOTE: Record<ClosedReason, string> = {
+  closed: 'Expired campaigns keep their candidates and reports. New candidates can’t start.',
+  expired: 'The end date has passed, so new candidates can’t start. Candidates and reports stay.',
+  full: 'The candidate limit is reached, so new candidates can’t start. Raise the limit, or revoke an invite to free a place.',
+};
 
 const RULE_NAMES: Record<string, string> = {
   'stripe-access-token': 'Stripe live key',

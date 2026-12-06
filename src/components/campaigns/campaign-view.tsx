@@ -1,11 +1,14 @@
 'use client';
 
-// One campaign: its embed link (for the careers page), the Monitor counts, its candidates ranked by overall
-// score, and the rubric it is scored on. Candidates with a report come first, best first; the rest follow by
-// stage. Owners and admins can also invite team members and expire or reopen it (eval-backend docs/ACCOUNTS.md
-// "Team roles"; src/lib/account.ts); editors and viewers don't see those controls.
-import { AlertTriangle, ArrowLeft, BriefcaseBusiness, CircleCheck, Hourglass, Info, Loader2, Lock, LockOpen, Send, Users } from 'lucide-react';
+// One campaign: its embed link (for the careers page), the Monitor counts with its end date and candidate limit,
+// its candidates ranked by overall score, and the rubric it is scored on. Candidates with a report come first,
+// best first; the rest follow by stage. Owners and admins can also invite team members, expire or reopen it, and
+// change the end date and limit (eval-backend docs/ACCOUNTS.md "Team roles" and "Round 2, phase 2";
+// src/lib/account.ts, src/lib/campaign.ts); editors and viewers don't see those controls. Only the owner (the
+// account that created it) can delete it, with everything in it.
+import { AlertTriangle, ArrowLeft, BriefcaseBusiness, CalendarClock, CircleCheck, Hourglass, Info, Loader2, Lock, LockOpen, Pencil, Send, Trash2, UserRound, Users } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -20,12 +23,15 @@ import { FadeIn, StaggerItem, StaggerList } from '@/components/dashboard/motion'
 import { EmptyState, Panel } from '@/components/dashboard/page-header';
 import { DecisionBadge, displayName, HygieneBadge, IsolationBadge, Score, StageBadge } from '@/components/dashboard/status';
 import { invalidate, useCampaign, useInvites } from '@/components/dashboard/use-data';
-import { canAdminCampaign, SHARE_ROLES } from '@/lib/account';
+import { DeleteCampaignDialog } from '@/components/dashboard/delete-dialogs';
+import { canAdminCampaign, canDeleteCampaign, SHARE_ROLES } from '@/lib/account';
 import { api } from '@/lib/api';
+import { closedReason, seatsTaken } from '@/lib/campaign';
 import { inviteStage, plural, type Stage } from '@/lib/stage';
-import type { Campaign, CampaignStatus, InviteRow, ShareRole } from '@/lib/types';
-import { formatDate } from '@/lib/wording';
-import { CampaignRubric, CampaignStatusBadge, dimensionsLabel, sharedWithYou } from './campaign-parts';
+import type { Campaign, CampaignLimitsUpdate, CampaignStatus, InviteRow, ShareRole } from '@/lib/types';
+import { CAMPAIGN_CLOSED_NOTE, formatDate } from '@/lib/wording';
+import { CampaignRubric, CampaignStatusBadge, dimensionsLabel, endDateLabel, limitLabel, sharedWithYou } from './campaign-parts';
+import { draftFrom, LimitsFields, readDraft, type LimitsDraft } from './limits-fields';
 
 type Row = { inv: InviteRow; stage: Stage; score: number | null; rank?: number };
 
@@ -80,7 +86,10 @@ export function CampaignView({ id }: { id: string }) {
 function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; invites: InviteRow[]; invitesLoading: boolean }) {
   const [busy, setBusy] = useState(false);
   const [confirmExpire, setConfirmExpire] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const router = useRouter();
   const closed = campaign.status === 'closed'; // shown as "Expired"
+  const reason = closedReason(campaign); // why it takes no new candidates, if it doesn't
   const owner = campaign.access === 'owner';
   const admin = canAdminCampaign(campaign.access); // expire or reopen, invite team members
   // The link is stored relative; show it in full, with this site's public address, so it can go straight
@@ -119,21 +128,34 @@ function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; inv
           <div className="min-w-0 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold tracking-tight">{campaign.name}</h1>
-              <CampaignStatusBadge status={campaign.status} />
+              <CampaignStatusBadge campaign={campaign} />
             </div>
             <p className="text-sm text-muted-foreground">
               {campaign.role} · {dimensionsLabel(campaign)} · Created {formatDate(campaign.createdAt)}
               {!owner && ` · ${sharedWithYou(campaign.access)}`}
             </p>
           </div>
-          {admin && (
-            <Button size="sm" variant="outline" className="self-start" onClick={() => (closed ? setStatus('open') : setConfirmExpire(true))} disabled={busy}>
-              {busy ? <Loader2 className="animate-spin" aria-hidden /> : closed ? <LockOpen aria-hidden /> : <Lock aria-hidden />}
-              {closed ? 'Reopen campaign' : 'Expire campaign'}
-            </Button>
+          {(admin || canDeleteCampaign(campaign.access)) && (
+            <div className="flex flex-wrap items-center gap-2 self-start">
+              {admin && (
+                <Button size="sm" variant="outline" onClick={() => (closed ? setStatus('open') : setConfirmExpire(true))} disabled={busy}>
+                  {busy ? <Loader2 className="animate-spin" aria-hidden /> : closed ? <LockOpen aria-hidden /> : <Lock aria-hidden />}
+                  {closed ? 'Reopen campaign' : 'Expire campaign'}
+                </Button>
+              )}
+              {/* Only the account that created it can delete it (src/lib/account.ts). */}
+              {canDeleteCampaign(campaign.access) && (
+                <Button size="sm" variant="destructive" onClick={() => setDeleteOpen(true)} disabled={busy}>
+                  <Trash2 aria-hidden />
+                  Delete campaign
+                </Button>
+              )}
+            </div>
           )}
         </div>
       </header>
+
+      <DeleteCampaignDialog campaign={campaign} open={deleteOpen} onOpenChange={setDeleteOpen} onDeleted={() => router.push('/dashboard/campaigns')} />
 
       <Dialog open={confirmExpire} onOpenChange={(open) => !busy && setConfirmExpire(open)}>
         <DialogContent>
@@ -167,10 +189,10 @@ function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; inv
             Copy
           </CopyButton>
         </div>
-        {closed && (
+        {reason && (
           <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
             <Info className="mt-px size-3.5 shrink-0" aria-hidden />
-            Expired campaigns keep their candidates and reports. New candidates can&apos;t start.
+            {CAMPAIGN_CLOSED_NOTE[reason]}
           </p>
         )}
       </Panel>
@@ -191,6 +213,7 @@ function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; inv
           />
           <KpiCard icon={<AlertTriangle />} label="Flagged" value={campaign.counts.flagged} tone="red" sub="Secrets typed or files outside the project" />
         </StaggerList>
+        <LimitsPanel campaign={campaign} taken={invitesLoading ? undefined : seatsTaken(invites)} canEdit={admin} />
       </section>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
@@ -251,6 +274,127 @@ function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; inv
         </div>
       </div>
     </FadeIn>
+  );
+}
+
+// The end date and candidate limit, as words. Owners and admins can edit both in place (the same two choices as
+// the New campaign form) and save with PATCH /admin/campaigns/:id; the toast says "saved" only after the backend
+// answers, and the page reloads the campaign from the API. Only the fields that changed are sent, so a campaign
+// that has already ended can still have its limit changed.
+function LimitsPanel({ campaign, taken, canEdit }: { campaign: Campaign; taken: number | undefined; canEdit: boolean }) {
+  const [draft, setDraft] = useState<LimitsDraft | null>(null); // null: not editing
+  const [problem, setProblem] = useState<{ text: string; field: 'date' | 'max' } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  function startEditing() {
+    setDraft(draftFrom(campaign));
+    setProblem(null);
+  }
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!draft) return;
+    const saved = draftFrom(campaign);
+    const sameEnd = draft.end === saved.end && draft.date?.getTime() === saved.date?.getTime();
+    const sameCap = draft.cap === saved.cap && (draft.cap === 'none' || draft.max.trim() === saved.max);
+    // Each changed field is read on its own (the other one left out), so an unchanged end date that has already
+    // passed doesn't block saving a new limit.
+    const update: CampaignLimitsUpdate = {};
+    for (const field of ['date', 'max'] as const) {
+      if (field === 'date' ? sameEnd : sameCap) continue;
+      const read = readDraft(field === 'date' ? { ...draft, cap: 'none' } : { ...draft, end: 'none' });
+      if ('problem' in read) {
+        setProblem({ text: read.problem, field: read.field });
+        document.getElementById(`campaign-limits-${read.field}`)?.focus();
+        return;
+      }
+      if (field === 'date') update.expiresAt = read.limits.expiresAt;
+      else update.maxCandidates = read.limits.maxCandidates;
+    }
+    if (Object.keys(update).length === 0) {
+      setDraft(null);
+      return;
+    }
+    setBusy(true);
+    try {
+      const next = await api.updateCampaignLimits(campaign.id, update);
+      const reason = closedReason(next);
+      toast.success('End date and limit saved', {
+        description: reason === 'full' ? 'The campaign is full: new candidates can’t start until the limit is raised.' : `${endDateLabel(next)} · ${limitLabel(next, undefined)}.`,
+      });
+      setDraft(null);
+      invalidate();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'The changes weren’t saved. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Panel
+      title="End date and candidate limit"
+      action={
+        canEdit &&
+        !draft && (
+          <Button type="button" variant="ghost" size="xs" onClick={startEditing}>
+            <Pencil aria-hidden />
+            Edit
+          </Button>
+        )
+      }
+      bodyClassName="p-4"
+    >
+      {draft ? (
+        <form onSubmit={save} className="space-y-4" noValidate>
+          <LimitsFields
+            idPrefix="campaign-limits"
+            value={draft}
+            onChange={(next) => {
+              setDraft(next);
+              setProblem(null);
+            }}
+            invalid={problem?.field}
+            disabled={busy}
+          />
+          {problem && (
+            <p role="alert" className="text-sm text-danger">
+              {problem.text}
+            </p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" size="sm" disabled={busy}>
+              {busy && <Loader2 className="animate-spin" aria-hidden />}
+              Save
+            </Button>
+            <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setDraft(null)}>
+              Cancel
+            </Button>
+            <p className="text-xs text-muted-foreground">Invites already sent keep the expiry date their email gave.</p>
+          </div>
+        </form>
+      ) : (
+        <dl className="grid gap-4 sm:grid-cols-2">
+          <div className="flex items-start gap-3">
+            <CalendarClock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <div className="min-w-0">
+              <dt className="text-xs text-muted-foreground">End date</dt>
+              <dd className="text-sm font-medium">{endDateLabel(campaign)}</dd>
+            </div>
+          </div>
+          <div className="flex items-start gap-3">
+            <UserRound className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <div className="min-w-0">
+              <dt className="text-xs text-muted-foreground">Candidate limit</dt>
+              <dd className="text-sm font-medium tabular-nums">
+                {limitLabel(campaign, taken)}
+                {!campaign.maxCandidates && taken !== undefined && <span className="font-normal text-muted-foreground"> · {plural(taken, 'candidate')} so far</span>}
+              </dd>
+            </div>
+          </div>
+        </dl>
+      )}
+    </Panel>
   );
 }
 

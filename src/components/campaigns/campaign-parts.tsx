@@ -1,20 +1,49 @@
-// Small pieces shared by the campaign pages: the Open/Expired badge, the counts and the chosen rubric.
-// Status is always written out; colour only backs it up.
+// Small pieces shared by the campaign pages: the status badge, the end date and limit as words, the counts and
+// the chosen rubric. Status is always written out; colour only backs it up.
 import { Lock } from 'lucide-react';
 import { cn } from 'cn';
 import { StatusBadge } from '@/components/dashboard/status';
-import { CATEGORIES, chosenDimensions, DIMENSIONS, type CategoryId } from '@/lib/rubric';
+import { CATEGORIES, chosenDimensions, customKeys, DIMENSIONS, type CategoryId } from '@/lib/rubric';
+import { plural } from '@/lib/stage';
 import { ACCESS_LABEL } from '@/lib/account';
+import { closedReason } from '@/lib/campaign';
 import type { Campaign } from '@/lib/types';
 import { formatDate } from '@/lib/wording';
 
-// The API says open | closed; people see a closed campaign as "Expired" (eval-backend docs/ACCOUNTS.md "Round 2").
-export function CampaignStatusBadge({ status }: { status: Campaign['status'] }) {
-  return status === 'open' ? <StatusBadge tone="green">Open</StatusBadge> : <StatusBadge tone="neutral">Expired</StatusBadge>;
+// Whether it takes new candidates, and if not why (src/lib/campaign.ts): Open, Expired (the API's "closed",
+// eval-backend docs/ACCOUNTS.md "Round 2"), Ended (past its end date) or Full (its candidate limit is reached).
+const BADGES = {
+  open: { tone: 'green', label: 'Open', title: 'Taking new candidates' },
+  closed: { tone: 'neutral', label: 'Expired', title: 'Closed by its owner or an admin' },
+  expired: { tone: 'neutral', label: 'Ended', title: 'Its end date has passed' },
+  full: { tone: 'amber', label: 'Full', title: 'Its candidate limit is reached' },
+} as const;
+
+export function CampaignStatusBadge({ campaign }: { campaign: Pick<Campaign, 'status' | 'expired' | 'full'> }) {
+  const badge = BADGES[closedReason(campaign) ?? 'open'];
+  return (
+    <StatusBadge tone={badge.tone} title={badge.title}>
+      {badge.label}
+    </StatusBadge>
+  );
 }
 
-// "5 of 10 dimensions"
-export const dimensionsLabel = (c: Pick<Campaign, 'dimensions'>) => `${c.dimensions.length} of ${DIMENSIONS.length} dimensions`;
+// "Ends 31 Dec 2026", "Ended 3 Dec 2026" or "No end date".
+export function endDateLabel(c: Pick<Campaign, 'expiresAt' | 'expired'>): string {
+  if (!c.expiresAt) return 'No end date';
+  return `${c.expired ? 'Ended' : 'Ends'} ${formatDate(c.expiresAt)}`;
+}
+
+// "12 of 50 candidates" or "No limit" (taken: the campaign's invites except revoked ones; undefined while they load).
+export function limitLabel(c: Pick<Campaign, 'maxCandidates'>, taken: number | undefined): string {
+  if (!c.maxCandidates) return 'No limit';
+  const max = c.maxCandidates.toLocaleString('en-GB');
+  return taken === undefined ? `Up to ${max} candidates` : `${taken.toLocaleString('en-GB')} of ${max} candidates`;
+}
+
+// "5 of 10 dimensions"; just "12 dimensions" once the campaign has its own (custom) ones besides the built-in rubric.
+export const dimensionsLabel = (c: Pick<Campaign, 'dimensions'>) =>
+  customKeys(c.dimensions).length > 0 ? plural(c.dimensions.length, 'dimension') : `${c.dimensions.length} of ${DIMENSIONS.length} dimensions`;
 
 // Said next to a campaign someone else owns and shared with this account: "Shared with you as Editor".
 export const sharedWithYou = (access: Campaign['access']) => `Shared with you as ${ACCESS_LABEL[access]}`;
@@ -47,6 +76,8 @@ export function CampaignCounts({ counts, className }: { counts: Campaign['counts
 // The campaign's dimensions, grouped by category, with their weights.
 export function CampaignRubric({ campaign }: { campaign: Pick<Campaign, 'dimensions' | 'lockedAt'> }) {
   const chosen = chosenDimensions(campaign.dimensions);
+  // The campaign's own dimensions: the campaign object has only their keys, so they're counted, not named.
+  const custom = customKeys(campaign.dimensions).length;
   return (
     <div className="space-y-4">
       {(Object.keys(CATEGORIES) as CategoryId[]).map((cat) => {
@@ -66,6 +97,11 @@ export function CampaignRubric({ campaign }: { campaign: Pick<Campaign, 'dimensi
           </div>
         );
       })}
+      {custom > 0 && (
+        <p className="text-sm text-muted-foreground">
+          Plus {plural(custom, 'dimension')} of this campaign&apos;s own. Reports show their names and scores.
+        </p>
+      )}
       <p className="flex items-start gap-1.5 border-t pt-3 text-xs text-muted-foreground">
         <Lock className="mt-px size-3.5 shrink-0" aria-hidden />
         {campaign.lockedAt

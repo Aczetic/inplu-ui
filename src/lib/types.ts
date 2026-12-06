@@ -87,16 +87,22 @@ export type Stats = {
 
 export type Evaluation = {
   summary: string;
-  scores: Partial<Record<DimensionId, number>>; // 1–5 per rubric dimension
+  // 1–5 per dimension, by key: a built-in DimensionId, or a campaign's own dimension (custom_ + 8 hex) that
+  // src/lib/rubric.ts doesn't know; the report's `rubric` names those.
+  scores: Partial<Record<string, number>>;
   secretHygieneNote: string;
   isolationNote: string;
   // Pointers into the sessions, never prompt text: recruiters see the analysis, not the prompts.
-  evidence: { transcript: number; turn: number; dimension: DimensionId | 'secretHygiene' | 'isolation'; why: string }[];
+  evidence: { transcript: number; turn: number; dimension: DimensionId | 'secretHygiene' | 'isolation' | (string & {}); why: string }[];
   followUpQuestions: string[];
 };
 
 export type Finding = { transcript: number; turn: number; ruleId: string; location: Location; preview: string };
 export type PathFlag = { transcript: number; turn: number; tool: string; path: string };
+
+// The dimensions a report was scored on and their weights at the time (eval-backend docs/ACCOUNTS.md "Round 2,
+// phase 3"). builtin: the key is a src/lib/rubric.ts id; otherwise it is the campaign's own (custom_ + 8 hex).
+export type RubricEntry = { key: string; name: string; weight: number; builtin: boolean };
 
 // The stored report (§10.5).
 export type Report = {
@@ -107,6 +113,7 @@ export type Report = {
   findings: Finding[];
   pathFlags: PathFlag[];
   evaluation: Evaluation;
+  rubric?: RubricEntry[]; // newer reports only; older ones were scored on the built-in rubric
   model: string;
   rubricVersion: string;
   condenseLevel: number;
@@ -150,9 +157,14 @@ export type DecisionResult = { ok: true; decision: Decision; decidedAt: string; 
 export type CandidateState = 'not_started' | 'in_review' | 'accepted' | 'not_selected' | 'expired' | 'revoked';
 export type CandidateStatus = { role: string | null; company: string | null; state: CandidateState };
 
+// Why a campaign takes no new candidates (eval-backend docs/ACCOUNTS.md "Round 2, phase 2"; the rule:
+// src/lib/campaign.ts): closed (its status), expired (past its end date) or full (its candidate limit is reached).
+// Apply and POST /admin/invites answer 409 { message, reason } with one of these.
+export type ClosedReason = 'closed' | 'expired' | 'full';
+
 // GET /v0/campaigns/:id (public): what a candidate who opens a careers-page link (/start?c=<id>) sees.
-// open: false once the campaign is closed. company is null when the owner's account is gone.
-export type PublicCampaign = { role: string; company: string | null; candidateText: string; open: boolean };
+// open: false when any reason applies; reason: why (null while open). company is null when the owner's account is gone.
+export type PublicCampaign = { role: string; company: string | null; candidateText: string; open: boolean; reason: ClosedReason | null };
 
 // POST /v0/campaigns/:id/apply, from the latest invite for that email in the campaign (eval-backend
 // docs/ACCOUNTS.md "Already invited"): alreadyInvited = an open invite exists, its code is re-sent (not within
@@ -177,7 +189,9 @@ export type Campaign = {
   name: string; // e.g. "Senior Backend Engineer, Q1"
   role: string; // the job role, e.g. "Backend Engineer"
   candidateText: string; // shown to candidates who open the careers-page link
-  dimensions: DimensionId[]; // chosen from src/lib/rubric.ts, at least MIN_CAMPAIGN_DIMENSIONS, in rubric order
+  // At least MIN_CAMPAIGN_DIMENSIONS keys: built-in ids from src/lib/rubric.ts (in rubric order), and possibly the
+  // campaign's own dimensions (custom_ + 8 hex), which the web app doesn't know by name: pages skip or count them.
+  dimensions: string[];
   status: CampaignStatus; // closed: no new candidates can start; existing ones keep their reports
   createdAt: string;
   lockedAt: string | null; // first submission; the dimensions can't change after it
@@ -185,7 +199,15 @@ export type Campaign = {
   // processing: reports queued or running
   counts: { applied: number; processing: number; submitted: number; reportsReady: number; flagged: number };
   access: CampaignAccess; // the signed-in account's part in it
+  // End date and candidate limit (eval-backend docs/ACCOUNTS.md "Round 2, phase 2"; rules: src/lib/campaign.ts).
+  expiresAt: string | null; // null: no end date
+  maxCandidates: number | null; // null: no limit
+  expired: boolean; // past expiresAt (worked out by the backend when it answers)
+  full: boolean; // its candidates (invites except revoked) reach maxCandidates; false without a limit
 };
 
-// POST /admin/campaigns
-export type NewCampaign = Pick<Campaign, 'name' | 'role' | 'candidateText' | 'dimensions'>;
+// POST /admin/campaigns. expiresAt (a future ISO date-time) and maxCandidates (1–100000) are optional; null: none.
+export type NewCampaign = Pick<Campaign, 'name' | 'role' | 'candidateText' | 'dimensions'> & Partial<Pick<Campaign, 'expiresAt' | 'maxCandidates'>>;
+
+// PATCH /admin/campaigns/:id (owner or admin): fields left out keep their value, null clears.
+export type CampaignLimitsUpdate = Partial<Pick<Campaign, 'expiresAt' | 'maxCandidates'>>;

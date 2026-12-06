@@ -4,7 +4,7 @@
 //   /api/admin/<path>?<query>  ->  ${BACKEND_URL}/admin/<path>?<query>
 //                                  with X-Admin-Key (src/lib/live/backend.ts) and X-User-Id (the session's account)
 //
-// Requests from other sites, and POSTs or PATCHes that aren't JSON, are refused first (rejectForeignRequest).
+// Requests from other sites, and POSTs, PATCHes or DELETEs that aren't JSON, are refused first (rejectForeignRequest).
 // The backend's status and JSON body are passed through unchanged. Only the paths in ALLOWED are
 // forwarded. Every request needs a valid session cookie: src/proxy.ts checks it first, and it is read
 // again here, because the account id it holds is what the backend scopes the answer to.
@@ -14,9 +14,10 @@ import { callBackend, clientIp, rejectForeignRequest } from '@/lib/live/backend'
 import { readSession, SESSION_COOKIE, sessionCookieOptions } from '@/lib/live/session';
 
 const ID = '[0-9a-fA-F-]{1,64}'; // invite and campaign ids are UUIDs
+const UUID = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'; // exactly one, for deletes
 
 // The admin routes the dashboard uses, by method. Anything else gets 404 without reaching the backend.
-type Method = 'GET' | 'POST' | 'PATCH';
+type Method = 'GET' | 'POST' | 'PATCH' | 'DELETE';
 
 const ALLOWED: Record<Method, RegExp[]> = {
   GET: [
@@ -36,12 +37,17 @@ const ALLOWED: Record<Method, RegExp[]> = {
     new RegExp(`^invites/${ID}/decision$`), // move forward or not selected (final; emails the candidate)
     new RegExp(`^reports/${ID}/retry$`),
     /^campaigns$/, // create a campaign
-    new RegExp(`^campaigns/${ID}/status$`), // open or close (owner only)
-    new RegExp(`^campaigns/${ID}/share$`), // email a share link (owner only)
+    new RegExp(`^campaigns/${ID}/status$`), // open or close (owner or admin)
+    new RegExp(`^campaigns/${ID}/share$`), // email a share link (owner or admin)
     /^shares\/accept$/, // accept a share link's token
   ],
   PATCH: [
     /^me$/, // the account's settings
+    new RegExp(`^campaigns/${ID}$`), // end date and candidate limit (owner or admin)
+  ],
+  DELETE: [
+    new RegExp(`^invites/${UUID}$`), // delete a candidate for good (the campaign's owner or an admin)
+    new RegExp(`^campaigns/${UUID}$`), // delete a campaign and everything in it (its owner or an admin)
   ],
 };
 
@@ -82,4 +88,8 @@ export async function POST(request: NextRequest, ctx: RouteContext<'/api/admin/[
 
 export async function PATCH(request: NextRequest, ctx: RouteContext<'/api/admin/[...path]'>) {
   return forward(request, 'PATCH', (await ctx.params).path);
+}
+
+export async function DELETE(request: NextRequest, ctx: RouteContext<'/api/admin/[...path]'>) {
+  return forward(request, 'DELETE', (await ctx.params).path);
 }

@@ -409,7 +409,7 @@ function TeamSection() {
                     <span className="block truncate text-sm font-medium">{c.name}</span>
                     <span className="block truncate text-xs text-muted-foreground">{c.role}</span>
                   </span>
-                  <CampaignStatusBadge status={c.status} />
+                  <CampaignStatusBadge campaign={c} />
                   <span className="hidden items-center gap-1 text-xs text-muted-foreground group-hover:text-foreground sm:inline-flex">
                     Open to share
                     <ArrowRight className="size-3" aria-hidden />

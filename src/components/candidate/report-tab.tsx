@@ -11,7 +11,7 @@ import { CountUp, StaggerItem, StaggerList } from '@/components/dashboard/motion
 import { EmptyState } from '@/components/dashboard/page-header';
 import { StatusBadge } from '@/components/dashboard/status';
 import { api } from '@/lib/api';
-import { CATEGORIES, chosenDimensions, COMPUTED_CHECKS, DIMENSIONS, dimension, overallScore, type CategoryId, type Dimension, type DimensionId } from '@/lib/rubric';
+import { CATEGORIES, COMPUTED_CHECKS, dimension, reportDimensions, reportOverall, type CategoryId, type Dimension, type ScoredDimension } from '@/lib/rubric';
 import { scoreColor } from '@/lib/score-color';
 import { canRetryReport, plural, type Stage, type Tone } from '@/lib/stage';
 import type { Isolation, Report, ReportRow, SecretHygiene } from '@/lib/types';
@@ -32,7 +32,7 @@ export function ReportTab({
   report: ReportRow | null;
   stage: Stage;
   inviteId: string;
-  dimensions?: DimensionId[];
+  dimensions?: string[];
   canRetry: boolean;
   onChanged: () => void;
 }) {
@@ -130,11 +130,13 @@ function Failed({ row, inviteId, canRetry, onChanged }: { row: ReportRow; invite
 const HYGIENE_TONE: Record<SecretHygiene, Tone> = { green: 'green', amber: 'amber', red: 'red' };
 const ISOLATION_TONE: Record<Isolation, Tone> = { respected: 'green', violated: 'red' };
 
-function ReportView({ report, dimensions }: { report: Report; dimensions?: DimensionId[] }) {
+function ReportView({ report, dimensions }: { report: Report; dimensions?: string[] }) {
   const { evaluation } = report;
-  // A campaign scores only the dimensions it chose; the overall score averages just those.
-  const dims = chosenDimensions(dimensions);
-  const overall = overallScore(evaluation.scores, dimensions);
+  // The dimensions it was scored on: its own rubric (names, weights, custom ones) when it has one; otherwise the
+  // built-in rubric, limited to the campaign's dimensions. The overall score averages just those.
+  const dims = reportDimensions(report.rubric, dimensions);
+  const overall = reportOverall(report, dimensions);
+  const custom = dims.filter((d) => !d.builtin);
   const sessions = report.transcripts.length;
 
   return (
@@ -156,7 +158,7 @@ function ReportView({ report, dimensions }: { report: Report; dimensions?: Dimen
             )}
             <p className="mt-1 text-xs text-muted-foreground">
               {dimensions
-                ? `Weighted across the ${dims.length} of ${DIMENSIONS.length} dimensions this campaign scores, from ${plural(sessions, 'session')}.`
+                ? `Weighted across the ${plural(dims.length, 'dimension')} this campaign scores, from ${plural(sessions, 'session')}.`
                 : `Weighted across ${plural(dims.length, 'dimension')}, from ${plural(sessions, 'session')}.`}
             </p>
           </div>
@@ -194,7 +196,7 @@ function ReportView({ report, dimensions }: { report: Report; dimensions?: Dimen
         <SectionTitle description="Each score is out of 5. The line under it is what that level looks like in the rubric.">Scores</SectionTitle>
         <div className="space-y-6">
           {(Object.keys(CATEGORIES) as CategoryId[]).map((cat) => {
-            const inCategory = dims.filter((d) => d.category === cat);
+            const inCategory = dims.filter((d) => d.builtin?.category === cat);
             if (inCategory.length === 0) return null;
             return (
               <div key={cat}>
@@ -204,14 +206,29 @@ function ReportView({ report, dimensions }: { report: Report; dimensions?: Dimen
                 </div>
                 <StaggerList className="divide-y rounded-xl border bg-card">
                   {inCategory.map((d) => (
-                    <StaggerItem key={d.id} className="px-4 py-3">
-                      <DimensionRow d={d} score={evaluation.scores[d.id]} />
+                    <StaggerItem key={d.key} className="px-4 py-3">
+                      <DimensionRow d={d} score={evaluation.scores[d.key]} />
                     </StaggerItem>
                   ))}
                 </StaggerList>
               </div>
             );
           })}
+          {custom.length > 0 && (
+            <div>
+              <div className="mb-2 flex items-baseline gap-2">
+                <h4 className="text-sm font-medium text-muted-foreground">This campaign’s own</h4>
+                <span className="truncate text-xs text-muted-foreground/70">Dimensions added for this opening</span>
+              </div>
+              <StaggerList className="divide-y rounded-xl border bg-card">
+                {custom.map((d) => (
+                  <StaggerItem key={d.key} className="px-4 py-3">
+                    <DimensionRow d={d} score={evaluation.scores[d.key]} />
+                  </StaggerItem>
+                ))}
+              </StaggerList>
+            </div>
+          )}
         </div>
       </section>
 
@@ -225,7 +242,7 @@ function ReportView({ report, dimensions }: { report: Report; dimensions?: Dimen
               <StaggerItem key={i} className="flex flex-col gap-0.5 px-4 py-2.5 sm:flex-row sm:items-baseline sm:gap-3">
                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums sm:w-36">{where(e.transcript, e.turn)}</span>
                 <span className="text-sm">
-                  <span className="font-medium">{evidenceName(e.dimension)}:</span> {e.why}
+                  <span className="font-medium">{evidenceName(e.dimension, dims)}:</span> {e.why}
                 </span>
               </StaggerItem>
             ))}
@@ -271,7 +288,9 @@ function anchorText(d: Dimension, score: number) {
   return `Partly: ${d.anchors[above]}`;
 }
 
-function DimensionRow({ d, score }: { d: Dimension; score?: number }) {
+// A built-in shows its rubric text (the anchor for the score, or what it measures); a campaign's own dimension
+// has only its name.
+function DimensionRow({ d, score }: { d: ScoredDimension; score?: number }) {
   const reduce = useReducedMotion();
   const has = typeof score === 'number';
   return (
@@ -298,12 +317,12 @@ function DimensionRow({ d, score }: { d: Dimension; score?: number }) {
           transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1], delay: 0.1 }}
         />
       </div>
-      <p className="text-xs leading-relaxed text-muted-foreground">{has ? anchorText(d, Math.round(score)) : d.measures}</p>
+      {d.builtin && <p className="text-xs leading-relaxed text-muted-foreground">{has ? anchorText(d.builtin, Math.round(score)) : d.builtin.measures}</p>}
     </div>
   );
 }
 
-function evidenceName(id: string) {
+function evidenceName(id: string, dims: ScoredDimension[]) {
   const check = COMPUTED_CHECKS.find((c) => c.id === id);
-  return check?.name ?? dimension(id)?.name ?? id;
+  return check?.name ?? dims.find((d) => d.key === id)?.name ?? dimension(id)?.name ?? 'Other';
 }

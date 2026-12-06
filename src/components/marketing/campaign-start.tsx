@@ -6,7 +6,8 @@
 // api.getPublicCampaign (our data, never the URL); the form (apply-form.tsx) calls api.applyToCampaign and
 // says the email is on its way only once the backend has answered. With live data both go through
 // /api/campaign and /api/apply. The tool picker shown after that links to /start/claude-code?c=<id>
-// (CodeLink carries ?c=), where the same form is offered again.
+// (CodeLink carries ?c=), where the same form is offered again. A campaign that takes no new candidates says why,
+// from the lookup's reason or the apply answer's (closed, expired or full: CANDIDATE_CLOSED_TEXT in wording.ts).
 import { Lock, RotateCw, SearchX } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
@@ -18,6 +19,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/mock/api';
 import type { PublicCampaign } from '@/lib/types';
+import { CANDIDATE_CLOSED_TEXT } from '@/lib/wording';
 
 type Load = { kind: 'loading' } | { kind: 'found'; campaign: PublicCampaign } | { kind: 'missing' } | { kind: 'error'; message: string };
 
@@ -92,10 +94,20 @@ export function CampaignStart({ campaignId }: { campaignId: string }) {
     );
   }
 
-  return <Opening campaignId={campaignId} campaign={load.campaign} onGone={() => setLoad({ kind: 'missing' })} onClosed={() => setLoad({ kind: 'found', campaign: { ...load.campaign, open: false } })} />;
+  return <Opening campaignId={campaignId} campaign={load.campaign} onGone={() => setLoad({ kind: 'missing' })} onClosed={(reason) => setLoad({ kind: 'found', campaign: { ...load.campaign, open: false, reason } })} />;
 }
 
-function Opening({ campaignId, campaign, onGone, onClosed }: { campaignId: string; campaign: PublicCampaign; onGone: () => void; onClosed: () => void }) {
+function Opening({
+  campaignId,
+  campaign,
+  onGone,
+  onClosed,
+}: {
+  campaignId: string;
+  campaign: PublicCampaign;
+  onGone: () => void;
+  onClosed: (reason: NonNullable<PublicCampaign['reason']>) => void;
+}) {
   const [sent, setSent] = useState<{ email: string; again: boolean } | null>(null);
   const [last, setLast] = useState<Applicant>({ name: '', email: '' }); // kept for "Use a different email"
   const heading = campaign.company ? `${campaign.role} at ${campaign.company}` : campaign.role;
@@ -118,7 +130,7 @@ function Opening({ campaignId, campaign, onGone, onClosed }: { campaignId: strin
                 <Lock aria-hidden className="size-[18px]" />
               </span>
               <div className="min-w-0">
-                <h2 className="font-medium">This opening isn’t taking new candidates.</h2>
+                <h2 className="font-medium">{CANDIDATE_CLOSED_TEXT[campaign.reason ?? 'closed']}</h2>
                 <p className="mt-1 text-[15px] text-pretty text-muted-foreground">
                   Already have an invite code?{' '}
                   <Link href="/start" className="text-foreground underline underline-offset-4">

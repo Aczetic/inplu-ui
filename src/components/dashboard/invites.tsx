@@ -16,6 +16,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { canEditCampaign, canEditInvite, roleSuggestions } from '@/lib/account';
+import { closedReason } from '@/lib/campaign';
 import { api } from '@/lib/api';
 import { LIVE_DATA } from '@/lib/live/mode';
 import { inviteStage, plural } from '@/lib/stage';
@@ -30,6 +31,23 @@ import { displayName, StageBadge, StatusBadge } from './status';
 import { invalidate, useCampaigns, useInvites, useMe } from './use-data';
 import { useResendWait } from './use-resend-wait';
 import { useSettled } from './use-settled';
+
+// Why campaigns are missing from the picker, as counted words: "2 expired, 1 past its end date, 1 you can only view".
+// The first reason that applies is the one counted (src/lib/campaign.ts, then the account's role).
+function whyNotListed(campaigns: Campaign[]): string {
+  const counts = { closed: 0, expired: 0, full: 0, viewer: 0 };
+  for (const c of campaigns) {
+    const why = closedReason(c) ?? (canEditCampaign(c.access) ? null : 'viewer');
+    if (why) counts[why]++;
+  }
+  const parts = [
+    counts.closed && `${counts.closed} expired`,
+    counts.expired && `${counts.expired} past ${counts.expired === 1 ? 'its' : 'their'} end date`,
+    counts.full && `${counts.full} full`,
+    counts.viewer && `${counts.viewer} you can only view`,
+  ].filter(Boolean);
+  return parts.join(', ');
+}
 
 // The campaign picker's value for "no campaign" (mock only: with live data an account sees only the
 // invites inside its campaigns, so every invite needs one).
@@ -119,8 +137,9 @@ function InviteForm({
   const [fetched, setFetched] = useState<{ at: number; list: Campaign[] } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const campaigns = fetched && fetched.at > loadedAt ? fetched.list : loadedCampaigns;
-  // Expired (closed) campaigns take no new candidates, and viewers can't invite (src/lib/account.ts).
-  const openCampaigns = campaigns.filter((c) => c.status === 'open' && canEditCampaign(c.access));
+  // Only campaigns that take new candidates (not expired, past their end date or full: src/lib/campaign.ts) and
+  // where this account may invite (editor or above: src/lib/account.ts).
+  const openCampaigns = campaigns.filter((c) => closedReason(c) === null && canEditCampaign(c.access));
   const campaign = campaignId === NO_CAMPAIGN ? undefined : campaigns.find((c) => c.id === campaignId);
 
   function onPickerOpen(open: boolean) {
@@ -308,12 +327,13 @@ function InviteForm({
               ))}
             </SelectContent>
           </Select>
-          {LIVE_DATA && !campaignsLoading && !refreshing && openCampaigns.length === 0 && (
-            <p className="text-xs text-muted-foreground">
-              You need an open campaign where you can invite candidates.{' '}
+          {!campaignsLoading && !refreshing && openCampaigns.length === 0 && (LIVE_DATA || campaigns.length > 0) && (
+            <p className="text-xs text-pretty text-muted-foreground">
+              {campaigns.length > 0 ? `None of your campaigns take new candidates right now: ${whyNotListed(campaigns)}. ` : 'You need an open campaign where you can invite candidates. '}
               <Link href="/dashboard/campaigns/new" className="text-foreground underline underline-offset-4">
                 Create one
               </Link>
+              {campaigns.length > 0 && ', or change one on its page.'}
             </p>
           )}
         </div>

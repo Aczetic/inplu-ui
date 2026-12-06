@@ -5,7 +5,9 @@
 // (eval-backend docs/ACCOUNTS.md "Round 2, phase 1"). It calls api.applyToCampaign (live: /api/apply) and reads
 // the answer the same way on both pages (docs/ACCOUNTS.md "Already invited"):
 // - a new code, or an email that already has one (a toast says which), moves on to Sent;
-// - an email whose invite is used up (completed, expired or revoked) stays on the form: nothing was sent.
+// - an email whose invite is used up (completed, expired or revoked) stays on the form: nothing was sent;
+// - a 409 means the campaign takes no new candidates; the page says why from its reason (closed, expired or full;
+//   docs/ACCOUNTS.md "Round 2, phase 2").
 import { Loader2, MailCheck } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -17,6 +19,7 @@ import { Label } from '@/components/ui/label';
 import { checkPersonName } from '@/lib/account';
 import { api } from '@/lib/api';
 import { ApiError } from '@/lib/mock/api';
+import type { ClosedReason } from '@/lib/types';
 import { alreadyInvitedText } from '@/lib/wording';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -32,7 +35,7 @@ type ApplyFormProps = {
   help?: React.ReactNode; // under the fields
   onSent: (applicant: Applicant, again: boolean) => void; // again: the email already had an invite code
   onGone: () => void; // 404: no campaign with this id
-  onClosed: () => void; // 409: the campaign is closed
+  onClosed: (reason: ClosedReason) => void; // 409: the campaign takes no new candidates, and why
 };
 
 export function ApplyForm({ campaignId, initial, help = 'We email you a code and a link to the downloads page.', onSent, onGone, onClosed }: ApplyFormProps) {
@@ -70,7 +73,7 @@ export function ApplyForm({ campaignId, initial, help = 'We email you a code and
     } catch (err) {
       const status = statusOf(err);
       if (status === 404) return onGone();
-      if (status === 409) return onClosed();
+      if (status === 409) return onClosed((err instanceof ApiError && err.reason) || 'closed');
       setError({
         field: null,
         text:

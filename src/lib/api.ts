@@ -11,6 +11,7 @@ import type {
   ActivityEvent,
   ApplyResult,
   Campaign,
+  CampaignLimitsUpdate,
   CampaignStatus,
   CandidateStatus,
   CreatedInvite,
@@ -50,6 +51,9 @@ export const api = {
   retryReport: (inviteId: string): Promise<{ ok: true; status: 'queued' }> => source.retryReport(inviteId),
   // POST /admin/invites/:id/decision: final; emails the candidate when the invite has an address
   decideInvite: (id: string, decision: Decision): Promise<DecisionResult> => source.decideInvite(id, decision),
+  // DELETE /admin/invites/:id (the campaign's owner or an admin): deletes the invite with its shared sessions, report
+  // and timeline, for good. 403 for anyone else, 404 unknown or not in the account's campaigns.
+  deleteInvite: (id: string): Promise<{ ok: true }> => source.deleteInvite(id),
   // POST /admin/invites/:id/resend: emails the candidate their code again. 409 when the invite is closed or
   // has no email address; 429 within 2 minutes of the last email (the message says how long to wait).
   resendInvite: (id: string): Promise<{ ok: true }> => source.resendInvite(id),
@@ -69,7 +73,7 @@ export const api = {
   getPublicCampaign: (id: string): Promise<PublicCampaign | null> => source.getPublicCampaign(id),
   // POST /v0/campaigns/:id/apply { name, email }: the backend emails the candidate an invite code, or says the
   // email already has one (ApplyResult). Errors carry the status: 400 bad name or email, 404 unknown campaign,
-  // 409 closed, 429 too many tries.
+  // 409 the campaign takes no new candidates (ApiError.reason: closed, expired or full), 429 too many tries.
   applyToCampaign: (id: string, candidate: { name: string; email: string }): Promise<ApplyResult> => source.applyToCampaign(id, candidate),
 
   // The downloads page (/start/claude-code?code=), public. With live data both go through our route handlers
@@ -85,11 +89,18 @@ export const api = {
   listCampaigns: (): Promise<Campaign[]> => source.listCampaigns(),
   // GET /admin/campaigns/:id (null when unknown or not shared with the account)
   getCampaign: (id: string): Promise<Campaign | null> => source.getCampaign(id),
-  // POST /admin/campaigns: at least MIN_CAMPAIGN_DIMENSIONS (rubric.ts), a name and a role (400 otherwise)
+  // POST /admin/campaigns: at least MIN_CAMPAIGN_DIMENSIONS (rubric.ts), a name and a role (400 otherwise); an
+  // optional end date and candidate limit (rules: src/lib/campaign.ts)
   createCampaign: (input: NewCampaign): Promise<Campaign> => source.createCampaign(input),
+  // PATCH /admin/campaigns/:id { expiresAt?, maxCandidates? } (owner or admin): change or clear (null) the end
+  // date and the candidate limit; fields left out keep their value
+  updateCampaignLimits: (id: string, update: CampaignLimitsUpdate): Promise<Campaign> => source.updateCampaignLimits(id, update),
   // POST /admin/campaigns/:id/status (owner or admin): open or close (shown as "Expired"); closed campaigns keep
   // their candidates and reports
   setCampaignStatus: (id: string, status: CampaignStatus): Promise<Campaign> => source.setCampaignStatus(id, status),
+  // DELETE /admin/campaigns/:id (owner or admin): deletes the campaign with all its candidates (sessions, reports,
+  // timelines), team access, pending team invites and rubric, for good. 403 for anyone else, 404 non-member.
+  deleteCampaign: (id: string): Promise<{ ok: true }> => source.deleteCampaign(id),
   // POST /admin/campaigns/:id/share { email, role } (owner or admin): emails a share link to a teammate, who
   // joins with that role once they accept
   shareCampaign: (id: string, email: string, role: ShareRole): Promise<{ ok: true }> => source.shareCampaign(id, email, role),

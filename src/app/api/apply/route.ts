@@ -4,11 +4,13 @@
 //
 // 200 { ok: true, alreadyInvited, alreadyUsed, retryAfterSeconds? } (ApplyResult in src/lib/types.ts: whether the
 // email already has an invite in the campaign; the backend emails the code in the background) · 400 bad name or email · 404 unknown campaign ·
-// 409 closed campaign · 429 { message, retryAfterSeconds } too many tries (per IP, per email, or the email cap).
+// 409 { message, reason } the campaign takes no new candidates (reason: closed, expired or full; eval-backend
+// docs/ACCOUNTS.md "Round 2, phase 2") · 429 { message, retryAfterSeconds } too many tries (per IP, per email, or the email cap).
 // Only the name and email go to the backend, with the admin key and the visitor's IP as X-Client-Ip (callBackend
 // builds its headers from scratch; nothing the browser sent is forwarded).
 
 import { checkPersonName } from '@/lib/account';
+import { asClosedReason } from '@/lib/campaign';
 import { callBackend, clientIp, isUuid, readFields, rejectForeignRequest, relayAuthAnswer } from '@/lib/live/backend';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -29,6 +31,15 @@ export async function POST(request: Request) {
     body: { name, email: email.toLowerCase() },
     clientIp: clientIp(request),
   });
+  if (upstream.status === 409) {
+    // Only the message and the reason go back, so the page can say why.
+    const data: unknown = await upstream.json().catch(() => null);
+    const { message, reason } = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>;
+    return Response.json(
+      { message: typeof message === 'string' ? message : 'This opening takes no new candidates.', reason: asClosedReason(reason) ?? 'closed' },
+      { status: 409, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
   if (!upstream.ok) return relayAuthAnswer(upstream);
 
   // Only the known fields go back to the browser.

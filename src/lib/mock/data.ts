@@ -137,8 +137,10 @@ const openRow = (status: 'queued' | 'running' | 'failed', minutes: number, error
 
 // ---------------------------------------------------------------------------------------------
 // The signed-in account (GET /admin/me) and its campaigns. The link, lock time and counts are worked out
-// from the invites (see toCampaign in api.ts). Two campaigns were shared with this account by someone else,
-// one as a viewer and one as an editor, so the demo shows what each role sees.
+// from the invites (see toCampaign in api.ts), and so are `expired` and `full`. Two campaigns were shared with
+// this account by someone else, one as a viewer and one as an editor, so the demo shows what each role sees.
+// Between them they show each state (src/lib/campaign.ts): open with an end date and a limit (backend), past
+// its end date (data), full (platform) and expired, the API's "closed" (frontend).
 // ---------------------------------------------------------------------------------------------
 
 export const ME: User = {
@@ -152,7 +154,7 @@ export const ME: User = {
   roles: ['Backend Engineer', 'Frontend Engineer', 'Full-stack Engineer', 'Platform Engineer', 'Data Engineer'],
 };
 
-export type MockCampaign = Omit<Campaign, 'link' | 'lockedAt' | 'counts'>;
+export type MockCampaign = Omit<Campaign, 'link' | 'lockedAt' | 'counts' | 'expired' | 'full'>;
 
 const CAMPAIGN_ID = {
   backend: 'c7d2a915-4e8b-4f30-9a61-2b5e8c0d3f47',
@@ -174,6 +176,8 @@ export const CAMPAIGNS: MockCampaign[] = [
     status: 'open',
     createdAt: ago(16000),
     access: 'owner',
+    expiresAt: ago(-30 * DAY), // ends in 30 days
+    maxCandidates: 50,
   },
   {
     id: CAMPAIGN_ID.frontend,
@@ -181,9 +185,11 @@ export const CAMPAIGNS: MockCampaign[] = [
     role: 'Frontend Engineer',
     candidateText: 'Pick two or three past sessions where you built or fixed something in a web app with a coding agent, and share those. Nothing else leaves your machine.',
     dimensions: ALL_DIMENSIONS,
-    status: 'open',
+    status: 'closed', // "Expired": its owner closed it
     createdAt: ago(20500),
     access: 'viewer', // shared with this account as a viewer: it can only look
+    expiresAt: null,
+    maxCandidates: null,
   },
   {
     id: CAMPAIGN_ID.platform,
@@ -194,6 +200,8 @@ export const CAMPAIGNS: MockCampaign[] = [
     status: 'open',
     createdAt: ago(22000),
     access: 'editor', // shared with this account as an editor: it can invite and decide, not expire or share
+    expiresAt: null,
+    maxCandidates: 3, // its three candidates fill it: "Full"
   },
   {
     id: CAMPAIGN_ID.data,
@@ -201,9 +209,11 @@ export const CAMPAIGNS: MockCampaign[] = [
     role: 'Data Engineer',
     candidateText: 'Share a few past sessions where you worked on data pipelines with a coding agent. You choose which ones.',
     dimensions: ALL_DIMENSIONS,
-    status: 'closed',
+    status: 'open',
     createdAt: ago(31000),
     access: 'owner',
+    expiresAt: ago(2 * DAY), // its end date passed two days ago, after its candidates were invited: "Ended"
+    maxCandidates: null,
   },
 ];
 

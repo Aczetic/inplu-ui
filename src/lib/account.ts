@@ -126,8 +126,8 @@ export function roleSuggestions(accountRoles: string[], inUse: string[]): string
 // Campaign roles (eval-backend docs/ACCOUNTS.md "Team roles"). Pages hide what the backend would refuse (403):
 // - viewer: reads candidates, reports and events;
 // - editor: also invites, resends and revokes invites, retries reports and makes decisions;
-// - admin: also expires or reopens the campaign and invites team members;
-// - owner: everything (one per campaign: the creator).
+// - admin: also expires or reopens the campaign, changes its end date and limit and invites team members;
+// - owner: everything (one per campaign: the creator), and only the owner deletes candidates or the campaign.
 // ---------------------------------------------------------------------------------------------
 
 const ACCESS_RANK: Record<CampaignAccess, number> = { viewer: 0, editor: 1, admin: 2, owner: 3 };
@@ -140,6 +140,15 @@ export const canAdminCampaign = (access: CampaignAccess | undefined) => ACCESS_R
 // the list (not loaded yet) counts as no access, so controls appear only once the role is known.
 export const canEditInvite = (campaignId: string | undefined, campaigns: Pick<Campaign, 'id' | 'access'>[]) =>
   !campaignId || canEditCampaign(campaigns.find((c) => c.id === campaignId)?.access);
+
+// Deleting for good — the campaign itself (DELETE /admin/campaigns/:id) and its candidates
+// (DELETE /admin/invites/:id) — is for the owner and admins: an admin has the same control over a campaign
+// as the account that created it. The backend answers 403 to editors and viewers.
+export const canDeleteCampaign = (access: CampaignAccess | undefined) => access === 'owner' || access === 'admin';
+// Like canEditInvite, invites outside a campaign (mock only) belong to the account, and a campaign that isn't in
+// the list yet counts as no access.
+export const canDeleteInvite = (campaignId: string | undefined, campaigns: Pick<Campaign, 'id' | 'access'>[]) =>
+  !campaignId || canDeleteCampaign(campaigns.find((c) => c.id === campaignId)?.access);
 
 // The share form's choices, least access first (the default is the first).
 export const SHARE_ROLES: { value: ShareRole; label: string }[] = [

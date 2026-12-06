@@ -2,11 +2,13 @@
 // "Candidate invite emails and the careers-page link"). Public: the careers-page link (/start?c=) calls it,
 // signed out.
 //
-// 200 { role, company, candidateText, open } · 404 unknown or malformed id · 429 too many requests.
-// Only those four fields are passed on, whatever else the backend sends. The visitor's IP goes along as
+// 200 { role, company, candidateText, open, reason } · 404 unknown or malformed id · 429 too many requests.
+// reason: why it takes no new candidates (closed, expired or full; null while open; eval-backend docs/ACCOUNTS.md
+// "Round 2, phase 2"). Only those five fields are passed on, whatever else the backend sends. The visitor's IP goes along as
 // X-Client-Ip, so the backend's per-IP limit counts each person, not this server.
 
 import type { NextRequest } from 'next/server';
+import { asClosedReason } from '@/lib/campaign';
 import { callBackend, clientIp, isUuid, rejectForeignRequest } from '@/lib/live/backend';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -28,6 +30,7 @@ export async function GET(request: NextRequest) {
         company: typeof fields.company === 'string' && fields.company ? fields.company : null,
         candidateText: typeof fields.candidateText === 'string' ? fields.candidateText : '',
         open: fields.open === true,
+        reason: asClosedReason(fields.reason),
       },
       { headers: NO_STORE },
     );

@@ -5,11 +5,13 @@
 // the backend emails the candidate when there's an address (eval-backend docs/ACCOUNTS.md, "Candidate
 // decisions"). Viewers see the decision but none of the actions ("Team roles"; src/lib/account.ts).
 // Resend invite emails the code again (POST /admin/invites/:id/resend) while the invite is open and has an
-// address; the toast says so only after the backend answers.
+// address; the toast says so only after the backend answers. The campaign's owner can also delete the
+// candidate for good (DELETE /admin/invites/:id, delete-dialogs.tsx), then go back to the candidates list.
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { cn } from 'cn';
-import { ArrowLeft, Ban, Check, Copy, Loader2, Mail, ThumbsUp, X } from 'lucide-react';
+import { ArrowLeft, Ban, Check, Copy, Loader2, Mail, ThumbsUp, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -22,9 +24,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
+import { DeleteCandidateDialog } from '@/components/dashboard/delete-dialogs';
 import { DecisionBadge, StageBadge, TONE_DOT } from '@/components/dashboard/status';
 import { useResendWait } from '@/components/dashboard/use-resend-wait';
-import { canEditInvite } from '@/lib/account';
+import { canDeleteInvite, canEditInvite } from '@/lib/account';
 import { api } from '@/lib/api';
 import { formatCountdown } from '@/lib/auth';
 import { STAGE_STEPS, type Stage } from '@/lib/stage';
@@ -37,11 +40,14 @@ export function CandidateHeader({ data, stage, name, onChanged }: { data: Candid
   const { invite, campaign } = data;
   const [busy, setBusy] = useState<null | 'resend' | 'revoke'>(null);
   const [revokeOpen, setRevokeOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const router = useRouter();
 
   const closed = invite.status === 'completed' || invite.status === 'revoked' || stage.key === 'expired';
   const canRevoke = invite.status !== 'completed' && !stage.ended;
   const resendWait = useResendWait(invite.lastEmailedAt); // the invite email goes out at most once per 2 minutes
   const canEdit = canEditInvite(invite.campaignId, campaign ? [campaign] : []);
+  const canDelete = canDeleteInvite(invite.campaignId, campaign ? [campaign] : []);
   // Retry lives in the report panel, next to the reason it failed or is stuck.
 
   async function run(kind: 'resend' | 'revoke') {
@@ -143,6 +149,21 @@ export function CandidateHeader({ data, stage, name, onChanged }: { data: Candid
                 </DialogFooter>
               </DialogContent>
             </Dialog>
+          )}
+          {canDelete && (
+            <>
+              <Button size="sm" variant="destructive" className={PRESS} onClick={() => setDeleteOpen(true)} disabled={busy !== null}>
+                <Trash2 aria-hidden />
+                Delete
+              </Button>
+              <DeleteCandidateDialog
+                invite={invite}
+                name={name}
+                open={deleteOpen}
+                onOpenChange={setDeleteOpen}
+                onDeleted={() => router.push('/dashboard/candidates')}
+              />
+            </>
           )}
         </div>
       </div>

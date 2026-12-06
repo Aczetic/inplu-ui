@@ -1,3 +1,5 @@
+import type { RubricEntry } from './types';
+
 // The scoring rubric, as data. Every page reads dimensions from here, so the rubric can change
 // (dimensions added, renamed, reweighted) without touching UI code. Draft v2; the backend rubric is
 // aligned to this in milestone 6.
@@ -178,20 +180,48 @@ export const MIN_CAMPAIGN_DIMENSIONS = 3;
 
 export const dimension = (id: string) => DIMENSIONS.find((d) => d.id === id);
 
-// The dimensions a campaign scores, in rubric order; all of them when there's no campaign (ids undefined).
-export const chosenDimensions = (ids?: DimensionId[]): Dimension[] => (ids ? DIMENSIONS.filter((d) => ids.includes(d.id)) : DIMENSIONS);
+// The built-in dimensions a campaign scores, in rubric order; all of them when there's no campaign (ids
+// undefined). Keys this file doesn't know (a campaign's own custom_ dimensions) are skipped.
+export const chosenDimensions = (ids?: readonly string[]): Dimension[] => (ids ? DIMENSIONS.filter((d) => ids.includes(d.id)) : DIMENSIONS);
 
-// Weighted average of the scores present, rounded to one decimal; null if none. With `ids` (a campaign's
-// dimensions), only those count, so a report holding every score still gets the campaign's overall.
-export function overallScore(scores: Partial<Record<DimensionId, number>>, ids?: DimensionId[]): number | null {
+// A campaign's own dimensions (keys that aren't built-in), which only a report's `rubric` names.
+export const customKeys = (ids: readonly string[]): string[] => ids.filter((id) => !dimension(id));
+
+// One dimension as a report shows it: its key, name and weight, and the built-in it is (for its category, text
+// and anchors), if it is one.
+export type ScoredDimension = { key: string; name: string; weight: number; builtin?: Dimension };
+
+// The dimensions a report was scored on: from its own `rubric` when it has one (names and weights as they were,
+// custom ones included), otherwise the built-in rubric, limited to the campaign's dimensions when given.
+export function reportDimensions(rubric: RubricEntry[] | undefined, campaignIds?: readonly string[]): ScoredDimension[] {
+  if (rubric?.length) {
+    return rubric.map((r) => ({ key: r.key, name: r.name, weight: r.weight, builtin: r.builtin ? dimension(r.key) : undefined }));
+  }
+  return chosenDimensions(campaignIds).map((d) => ({ key: d.id, name: d.name, weight: d.weight, builtin: d }));
+}
+
+// Weighted average of the scores present over `dims`, rounded to one decimal; null if none.
+export function weightedScore(scores: Partial<Record<string, number>>, dims: { key: string; weight: number }[]): number | null {
   let total = 0;
   let weights = 0;
-  for (const d of chosenDimensions(ids)) {
-    const score = scores[d.id];
-    if (typeof score === 'number') {
+  for (const d of dims) {
+    const score = scores[d.key];
+    if (typeof score === 'number' && d.weight > 0) {
       total += score * d.weight;
       weights += d.weight;
     }
   }
   return weights === 0 ? null : Math.round((total / weights) * 10) / 10;
+}
+
+// A finished report's overall score: over its own `rubric` when it has one, otherwise the built-in rubric
+// limited to the campaign's dimensions.
+export const reportOverall = (report: { evaluation: { scores: Partial<Record<string, number>> }; rubric?: RubricEntry[] }, campaignIds?: readonly string[]) =>
+  weightedScore(report.evaluation.scores, reportDimensions(report.rubric, campaignIds));
+
+// The overall score on the built-in rubric. With `ids` (a campaign's dimensions), only those count, so a report
+// holding every score still gets the campaign's overall. Unknown keys are skipped (a report with its own
+// `rubric` is scored with reportDimensions + weightedScore instead).
+export function overallScore(scores: Partial<Record<string, number>>, ids?: readonly string[]): number | null {
+  return weightedScore(scores, chosenDimensions(ids).map((d) => ({ key: d.id, weight: d.weight })));
 }

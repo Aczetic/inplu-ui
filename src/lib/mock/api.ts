@@ -3,17 +3,20 @@
 // retries, campaigns, shares, decisions, settings) last until the module reloads. There is no sign-in with the mock: every
 // call acts for one demo account (ME in ./data.ts).
 
-import { canAdminCampaign, canEditCampaign, checkAccountUpdate, checkInvitees, checkPersonName, cleanInvitees, cleanRoles } from '../account';
-import { chosenDimensions, MIN_CAMPAIGN_DIMENSIONS, overallScore } from '../rubric';
+import { canAdminCampaign, canDeleteCampaign, canDeleteInvite, canEditCampaign, checkAccountUpdate, checkInvitees, checkPersonName, cleanInvitees, cleanRoles } from '../account';
+import { checkLimits, closedReason, seatsTaken } from '../campaign';
+import { chosenDimensions, MIN_CAMPAIGN_DIMENSIONS, reportOverall } from '../rubric';
 import { canRetryReport, isFlagged, resendWaitSeconds } from '../stage';
-import { resendWaitText } from '../wording';
+import { INVITE_CLOSED_TEXT, resendWaitText } from '../wording';
 import type {
   AccountUpdate,
   ActivityEvent,
   ApplyResult,
   Campaign,
+  CampaignLimitsUpdate,
   CampaignStatus,
   CandidateStatus,
+  ClosedReason,
   CreatedInvite,
   Decision,
   DecisionResult,
@@ -29,13 +32,16 @@ import type {
 } from '../types';
 import { CAMPAIGNS, INVITES, LOADED_AT, ME, MOCK_IDS, findCampaign, findInvite, findInviteByCode, makeInvite, pushEvent, type MockCampaign, type MockInvite } from './data';
 
-// Errors carry the HTTP status, like a real fetch wrapper would.
+// Errors carry the HTTP status, like a real fetch wrapper would, and for a 409 from apply or POST /admin/invites
+// the reason the campaign takes no new candidates (src/lib/campaign.ts).
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  reason: ClosedReason | null;
+  constructor(status: number, message: string, reason: ClosedReason | null = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.reason = reason;
   }
 }
 
@@ -181,7 +187,7 @@ function toRow(inv: MockInvite): InviteRow {
       report.isolation = row.report.isolation;
       // Only the campaign's dimensions count toward the overall (all of them without a campaign).
       const dimensions = inv.campaignId ? findCampaign(inv.campaignId)?.dimensions : undefined;
-      report.overall = overallScore(row.report.evaluation.scores, dimensions) ?? undefined;
+      report.overall = reportOverall(row.report, dimensions) ?? undefined;
     }
   }
   return {
@@ -299,6 +305,9 @@ function addInvite(fields: { email: string; name?: string; role: string; campaig
     events: [],
     campaignId: fields.campaignId,
   });
+  // In a campaign with an end date, the invite expires by then at the latest, like the backend.
+  const campaignEnd = fields.campaignId ? findCampaign(fields.campaignId)?.expiresAt : null;
+  if (campaignEnd && campaignEnd < inv.expiresAt) inv.expiresAt = campaignEnd;
   pushEvent(inv, 'invite_created', fields.createdVia ?? { role: fields.role }, now);
   INVITES.unshift(inv);
   if (fields.email) lastEmailedAt.set(inv.id, now);
@@ -312,8 +321,13 @@ function requireEditor(campaignId: string | undefined) {
   if (campaign && !canEditCampaign(campaign.access)) throw new ApiError(403, 'Your role in this campaign doesn’t allow that. Ask its owner or an admin.');
 }
 
+// Why a stored campaign takes no new candidates right now (src/lib/campaign.ts), or null.
+const reasonFor = (c: MockCampaign) => closedReason(toCampaign(c));
+
 // POST /admin/invites, once per candidate (with candidateName when given). 400 for an invalid email or name
-// or a missing role; 404 for an unknown campaign, 409 for a closed one, 403 for a viewer.
+// or a missing role; 404 for an unknown campaign, 403 for a viewer, 409 { reason } when the campaign takes no
+// new candidates: closed, past its end date, or full. Like the backend (one request per candidate), invites
+// before the one that didn't fit are kept, and the message says so.
 export async function createInvites(input: { invitees: { email: string; name?: string }[]; role: string; campaignId?: string }): Promise<CreatedInvite[]> {
   await delay();
   tick();
@@ -325,10 +339,17 @@ export async function createInvites(input: { invitees: { email: string; name?: s
   const campaign = input.campaignId ? findCampaign(input.campaignId) : undefined;
   if (input.campaignId && !campaign) throw new ApiError(404, 'That campaign wasn’t found.');
   requireEditor(input.campaignId);
-  if (campaign?.status === 'closed') throw new ApiError(409, 'That campaign has expired. Reopen it to invite candidates.');
 
   // Every invite here has an address, so the backend would email them all (the mock sends nothing).
-  const created = invitees.map(({ email, name }) => addInvite({ email, name, role, campaignId: input.campaignId }));
+  const created: MockInvite[] = [];
+  for (const { email, name } of invitees) {
+    const reason = campaign ? reasonFor(campaign) : null;
+    if (reason) {
+      const done = created.length ? `${created.length} of ${invitees.length} invites were created. The invite for ${email} failed: ` : '';
+      throw new ApiError(409, done + INVITE_CLOSED_TEXT[reason], reason);
+    }
+    created.push(addInvite({ email, name, role, campaignId: input.campaignId }));
+  }
   return clone(created.map((inv) => ({ ...toRow(inv), emailed: Boolean(inv.candidateEmail) })));
 }
 
@@ -346,6 +367,20 @@ export async function revokeInvite(id: string): Promise<{ ok: true; status: 'rev
     pushEvent(inv, 'invite_revoked', {}, inv.revokedAt);
   }
   return { ok: true, status: 'revoked', revokedAt: inv.revokedAt };
+}
+
+// DELETE /admin/invites/:id: removes the invite with its sessions, report and timeline (they all live on it here).
+// 404 unknown, 403 unless the account owns its campaign.
+export async function deleteInvite(id: string): Promise<{ ok: true }> {
+  await delay();
+  tick();
+  const index = INVITES.findIndex((inv) => inv.id === id);
+  if (index < 0) throw new ApiError(404, 'This candidate wasn’t found. They may already have been deleted.');
+  if (!canDeleteInvite(INVITES[index].campaignId, CAMPAIGNS)) throw new ApiError(403, 'Only the campaign’s owner or an admin can delete candidates.');
+  INVITES.splice(index, 1);
+  lastEmailedAt.delete(id);
+  retriedAt.delete(id);
+  return { ok: true };
 }
 
 // POST /admin/reports/:inviteId/retry. Allowed by canRetryReport(); 404 without a report, 409 otherwise.
@@ -431,14 +466,17 @@ export async function getPublicCampaign(id: string): Promise<PublicCampaign | nu
   await delay();
   const c = findCampaign(id);
   if (!c) return null;
-  return { role: c.role, company: ME.company || null, candidateText: c.candidateText, open: c.status === 'open' };
+  const reason = reasonFor(c);
+  return { role: c.role, company: ME.company || null, candidateText: c.candidateText, open: reason === null, reason };
 }
 
 // POST /v0/campaigns/:id/apply, as the backend decides it from the latest invite for that email in the
 // campaign: none → a new invite (event invite_created { via: 'apply' }); open → alreadyInvited, the same code
 // "re-sent" (invite_resent { via: 'apply' }) unless within the 2-minute wait (retryAfterSeconds);
 // completed, expired or revoked → alreadyUsed, nothing sent. An existing invite keeps its name unless it had
-// none. 400 bad name or email, 404 unknown campaign, 409 closed. The mock sends no email and has no rate limits.
+// none. 400 bad name or email, 404 unknown campaign, 409 { reason } when the campaign takes no new candidates
+// (closed, past its end date or full; checked before the address is looked up, so an address that already has an
+// invite gets the same answer). The mock sends no email and has no rate limits.
 export async function applyToCampaign(id: string, candidate: { name: string; email: string }): Promise<ApplyResult> {
   await delay();
   tick();
@@ -449,7 +487,8 @@ export async function applyToCampaign(id: string, candidate: { name: string; ema
   if (!EMAIL_PATTERN.test(address)) throw new ApiError(400, 'Enter a valid email address.');
   const c = findCampaign(id);
   if (!c) throw new ApiError(404, 'No campaign with this id.');
-  if (c.status !== 'open') throw new ApiError(409, 'This campaign is closed.');
+  const reason = reasonFor(c);
+  if (reason) throw new ApiError(409, 'This campaign takes no new candidates.', reason);
   // New invites go to the front of INVITES, so find() gives the latest one.
   const latest = INVITES.find((inv) => inv.campaignId === c.id && inv.candidateEmail?.toLowerCase() === address);
   if (!latest) {
@@ -519,8 +558,8 @@ export async function updateMe(update: AccountUpdate): Promise<User> {
   return clone(ME);
 }
 
-// The stored campaign plus what follows from its invites: the link, when the rubric locked (the first
-// submission) and the counts.
+// The stored campaign plus what follows from its invites and the clock: the link, when the rubric locked (the
+// first submission), the counts, and whether it is past its end date or full (src/lib/campaign.ts).
 function toCampaign(c: MockCampaign): Campaign {
   const rows = INVITES.filter((inv) => inv.campaignId === c.id).map(toRow);
   const submitted = rows.filter((r) => r.status === 'completed');
@@ -536,6 +575,8 @@ function toCampaign(c: MockCampaign): Campaign {
       reportsReady: rows.filter((r) => r.report?.status === 'done').length,
       flagged: rows.filter(isFlagged).length,
     },
+    expired: c.expiresAt !== null && Date.parse(c.expiresAt) <= Date.now(),
+    full: c.maxCandidates !== null && seatsTaken(rows) >= c.maxCandidates,
   };
 }
 
@@ -554,7 +595,8 @@ export async function getCampaign(id: string): Promise<Campaign | null> {
   return c ? clone(toCampaign(c)) : null;
 }
 
-// POST /admin/campaigns. 400 without a name or role, or with fewer than MIN_CAMPAIGN_DIMENSIONS dimensions.
+// POST /admin/campaigns. 400 without a name or role, with fewer than MIN_CAMPAIGN_DIMENSIONS dimensions, or with
+// an end date that isn't in the future or a limit outside 1–100000.
 export async function createCampaign(input: NewCampaign): Promise<Campaign> {
   await delay();
   tick();
@@ -565,7 +607,21 @@ export async function createCampaign(input: NewCampaign): Promise<Campaign> {
   if (!name) throw new ApiError(400, 'Enter a name for the campaign.');
   if (!role) throw new ApiError(400, 'Enter the role.');
   if (dimensions.length < MIN_CAMPAIGN_DIMENSIONS) throw new ApiError(400, `Choose at least ${MIN_CAMPAIGN_DIMENSIONS} dimensions.`);
-  const campaign: MockCampaign = { id: newId(), name, role, candidateText: input.candidateText.trim(), dimensions, status: 'open', createdAt: nowIso(), access: 'owner' };
+  const limits = { expiresAt: input.expiresAt ?? null, maxCandidates: input.maxCandidates ?? null };
+  const problem = checkLimits(limits);
+  if (problem) throw new ApiError(400, problem);
+  const campaign: MockCampaign = {
+    id: newId(),
+    name,
+    role,
+    candidateText: input.candidateText.trim(),
+    dimensions,
+    status: 'open',
+    createdAt: nowIso(),
+    access: 'owner',
+    expiresAt: limits.expiresAt && new Date(limits.expiresAt).toISOString(),
+    maxCandidates: limits.maxCandidates,
+  };
   CAMPAIGNS.unshift(campaign);
   return clone(toCampaign(campaign));
 }
@@ -580,6 +636,40 @@ export async function setCampaignStatus(id: string, status: CampaignStatus): Pro
   if (!canAdminCampaign(c.access)) throw new ApiError(403, 'Only the campaign’s owner or an admin can expire or reopen it.');
   c.status = status;
   return clone(toCampaign(c));
+}
+
+// PATCH /admin/campaigns/:id { expiresAt?, maxCandidates? }: fields left out keep their value, null clears. 404
+// unknown id, 403 below admin, 400 for an end date that isn't in the future or a limit outside 1–100000. A limit
+// below the current candidates is allowed: the campaign is then full. Invites already sent keep their expiry.
+export async function updateCampaignLimits(id: string, update: CampaignLimitsUpdate): Promise<Campaign> {
+  await delay();
+  tick();
+  const c = findCampaign(id);
+  if (!c) throw new ApiError(404, 'No campaign with this id.');
+  if (!canAdminCampaign(c.access)) throw new ApiError(403, 'Only the campaign’s owner or an admin can change its end date or limit.');
+  const problem = checkLimits(update);
+  if (problem) throw new ApiError(400, problem);
+  if (update.expiresAt !== undefined) c.expiresAt = update.expiresAt && new Date(update.expiresAt).toISOString();
+  if (update.maxCandidates !== undefined) c.maxCandidates = update.maxCandidates;
+  return clone(toCampaign(c));
+}
+
+// DELETE /admin/campaigns/:id: removes the campaign and its invites (with their sessions, reports and timelines,
+// which live on them here). 404 unknown, 403 unless the account owns it.
+export async function deleteCampaign(id: string): Promise<{ ok: true }> {
+  await delay();
+  tick();
+  const c = findCampaign(id);
+  if (!c) throw new ApiError(404, 'This campaign wasn’t found. It may already have been deleted.');
+  if (!canDeleteCampaign(c.access)) throw new ApiError(403, 'Only the campaign’s owner or an admin can delete it.');
+  for (let i = INVITES.length - 1; i >= 0; i--) {
+    if (INVITES[i].campaignId !== id) continue;
+    lastEmailedAt.delete(INVITES[i].id);
+    retriedAt.delete(INVITES[i].id);
+    INVITES.splice(i, 1);
+  }
+  CAMPAIGNS.splice(CAMPAIGNS.indexOf(c), 1);
+  return { ok: true };
 }
 
 // POST /admin/campaigns/:id/share { email, role }. The backend emails a share link; the mock sends nothing.

@@ -3,7 +3,9 @@
 // The candidate's invite code and the install steps that use it. The code comes from ?code= in the invite
 // email's link (shown as is; one that doesn't look right can be fixed here). Without a code:
 // - with ?c= (carried from the careers-page link /start?c=): the campaign's email form ("Get my invite code",
-//   apply-form.tsx), since the code only ever comes by email;
+//   apply-form.tsx), since the code only ever comes by email. The campaign is looked up first
+//   (api.getPublicCampaign): one that takes no new candidates says why instead of showing the form (closed,
+//   expired or full: CANDIDATE_CLOSED_TEXT in wording.ts), and so does the apply answer's 409;
 // - without it: a line saying where codes come from.
 // Either way "I have a code" opens the code field, so nobody arriving without a link is stuck. Until a code is
 // known the install command shows the INV-XXXX-XXXX placeholder.
@@ -25,6 +27,8 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/lib/api';
 import { installCommands, PLUGIN } from '@/lib/brand';
+import type { ClosedReason } from '@/lib/types';
+import { CANDIDATE_CLOSED_TEXT } from '@/lib/wording';
 
 const CLAUDE_CODE_SETUP_URL = 'https://code.claude.com/docs/en/setup';
 
@@ -42,8 +46,26 @@ export function StartFlowFallback() {
   return <StartFlow urlCode={null} campaignId={null} pending />;
 }
 
-// The campaign behind ?c=: usable until the apply route says it is unknown (404) or closed (409).
-type CampaignState = 'open' | 'gone' | 'closed';
+// The campaign behind ?c=: usable until the lookup or the apply route says it is unknown (404) or takes no new
+// candidates (and why). 'checking' until the lookup answers; if it fails, the form shows: the apply answer still says.
+type CampaignState = 'checking' | 'open' | 'gone' | ClosedReason;
+
+function useCampaignState(campaignId: string | null): [CampaignState, (next: CampaignState) => void] {
+  const [state, setState] = useState<{ id: string; state: CampaignState } | null>(null);
+  useEffect(() => {
+    if (!campaignId) return;
+    let current = true;
+    api
+      .getPublicCampaign(campaignId)
+      .then((c) => current && setState({ id: campaignId, state: !c ? 'gone' : c.open ? 'open' : (c.reason ?? 'closed') }))
+      .catch(() => current && setState({ id: campaignId, state: 'open' }));
+    return () => {
+      current = false;
+    };
+  }, [campaignId]);
+  const value: CampaignState = !campaignId ? 'open' : state && state.id === campaignId ? state.state : 'checking';
+  return [value, (next) => campaignId && setState({ id: campaignId, state: next })];
+}
 
 // Whether to ask the candidate's name for this code: 'ask' for an open invite without one, 'done' otherwise
 // (named, closed, unknown, or the lookup failed). Until the answer for the current code is back: checking.
@@ -73,7 +95,7 @@ function StartFlow({ urlCode, campaignId, pending = false }: { urlCode: string |
   const [code, setCode] = useState<string | null>(() => normalizeInviteCode(urlCode));
   const [editing, setEditing] = useState(false);
   const [haveCode, setHaveCode] = useState(false); // "I have a code" was clicked
-  const [campaign, setCampaign] = useState<CampaignState>('open');
+  const [campaign, setCampaign] = useCampaignState(pending ? null : campaignId);
   const [sent, setSent] = useState<{ email: string; again: boolean } | null>(null);
   const [last, setLast] = useState<Applicant>({ name: '', email: '' }); // kept for "Use a different email"
   const [marketplaceCommand, installCommand] = installCommands(code ?? INVITE_CODE_PLACEHOLDER);
@@ -116,7 +138,9 @@ function StartFlow({ urlCode, campaignId, pending = false }: { urlCode: string |
             <CodeForm initial={urlCode ?? code ?? ''} onValid={accept} fromUrl={Boolean(urlCode) && !editing} />
           ) : (
             <>
-              {askByEmail && campaignId ? (
+              {campaign === 'checking' ? (
+                <Skeleton className="mt-3 h-40 w-full rounded-2xl" />
+              ) : askByEmail && campaignId ? (
                 sent ? (
                   <div className="mt-3">
                     <Sent email={sent.email} again={sent.again} onDifferent={() => setSent(null)}>
@@ -134,16 +158,16 @@ function StartFlow({ urlCode, campaignId, pending = false }: { urlCode: string |
                         setSent({ email: applicant.email, again });
                       }}
                       onGone={() => setCampaign('gone')}
-                      onClosed={() => setCampaign('closed')}
+                      onClosed={(reason) => setCampaign(reason)}
                     />
                   </div>
                 )
               ) : (
                 <p className="mt-2 text-[15px] text-pretty text-muted-foreground">
-                  {campaign === 'closed'
-                    ? 'This opening isn’t taking new candidates, so we can’t send a new code from here.'
-                    : campaign === 'gone'
-                      ? 'The link you came from doesn’t work, so we can’t send a code from here. Check with the company that shared it.'
+                  {campaign === 'gone'
+                    ? 'The link you came from doesn’t work, so we can’t send a code from here. Check with the company that shared it.'
+                    : campaign !== 'open'
+                      ? `${CANDIDATE_CLOSED_TEXT[campaign]} We can’t send a new code from here.`
                       : 'Invite codes come by email, from the company that invited you or when you ask for one on the link from its careers page.'}
                 </p>
               )}

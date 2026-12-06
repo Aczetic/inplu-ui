@@ -1,6 +1,7 @@
 'use client';
 
-// All campaigns as cards: open ones first, newest first within each group.
+// All campaigns as cards: those taking new candidates first (not expired, ended or full), newest first within
+// each group.
 import { AlertTriangle, BriefcaseBusiness, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -8,15 +9,18 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { FadeIn, HoverLift, StaggerItem, StaggerList } from '@/components/dashboard/motion';
 import { EmptyState, PageHeader, Panel } from '@/components/dashboard/page-header';
 import { useCampaigns } from '@/components/dashboard/use-data';
+import { closedReason } from '@/lib/campaign';
 import { plural } from '@/lib/stage';
+import type { Campaign } from '@/lib/types';
 import { formatDate } from '@/lib/wording';
-import { CampaignCounts, CampaignStatusBadge, dimensionsLabel, sharedWithYou } from './campaign-parts';
+import { CampaignCounts, CampaignStatusBadge, dimensionsLabel, endDateLabel, sharedWithYou } from './campaign-parts';
 
 export function CampaignsList() {
   const { campaigns, loading, error } = useCampaigns();
   // The list arrives newest first; a stable sort keeps that order inside each group.
-  const sorted = [...campaigns].sort((a, b) => Number(b.status === 'open') - Number(a.status === 'open'));
-  const open = campaigns.filter((c) => c.status === 'open').length;
+  const takes = (c: Campaign) => Number(closedReason(c) === null);
+  const sorted = [...campaigns].sort((a, b) => takes(b) - takes(a));
+  const open = campaigns.filter(takes).length;
 
   return (
     <FadeIn className="space-y-6">
@@ -76,11 +80,12 @@ export function CampaignsList() {
                         {c.role} · {dimensionsLabel(c)}
                       </p>
                     </div>
-                    <CampaignStatusBadge status={c.status} />
+                    <CampaignStatusBadge campaign={c} />
                   </div>
                   <CampaignCounts counts={c.counts} />
                   <p className="mt-auto text-xs text-muted-foreground">
-                    Created {formatDate(c.createdAt)}
+                    Created {formatDate(c.createdAt)} · {endDateLabel(c)}
+                    {c.maxCandidates ? ` · Up to ${c.maxCandidates.toLocaleString('en-GB')} candidates` : ''}
                     {c.access !== 'owner' && ` · ${sharedWithYou(c.access)}`}
                   </p>
                 </Link>

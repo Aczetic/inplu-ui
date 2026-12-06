@@ -1,7 +1,8 @@
 'use client';
 
-// Create a campaign: name, role, the text candidates see, and which rubric dimensions it scores
-// (all by default, at least MIN_CAMPAIGN_DIMENSIONS). A preview shows what the careers-page link will show.
+// Create a campaign: name, role, the text candidates see, when it stops taking candidates (an end date and a
+// candidate limit, both optional: limits-fields.tsx), and which rubric dimensions it scores (all by default, at
+// least MIN_CAMPAIGN_DIMENSIONS). A preview shows what the careers-page link will show.
 import { ArrowLeft, Check, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -18,6 +19,7 @@ import { invalidate, useCampaigns, useMe } from '@/components/dashboard/use-data
 import { useSettled } from '@/components/dashboard/use-settled';
 import { roleSuggestions } from '@/lib/account';
 import { api } from '@/lib/api';
+import { LimitsFields, NO_LIMITS, readDraft, type LimitsDraft } from './limits-fields';
 import { CATEGORIES, DIMENSIONS, MIN_CAMPAIGN_DIMENSIONS, type CategoryId, type Dimension, type DimensionId } from '@/lib/rubric';
 
 // Candidates share past sessions they choose; there's no set task.
@@ -32,6 +34,8 @@ export function NewCampaignForm() {
   const [role, setRole] = useState('');
   const [text, setText] = useState(DEFAULT_TEXT);
   const [chosen, setChosen] = useState<Set<DimensionId>>(() => new Set(DIMENSIONS.map((d) => d.id)));
+  const [limits, setLimits] = useState<LimitsDraft>(NO_LIMITS);
+  const [limitsProblem, setLimitsProblem] = useState<{ text: string; field: 'date' | 'max' } | null>(null);
   const [busy, setBusy] = useState(false);
   // Role suggestions: the account's roles (Settings > Roles), then roles its campaigns already use.
   const { me } = useMe();
@@ -69,6 +73,13 @@ export function NewCampaignForm() {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (tooFew) return;
+    const read = readDraft(limits);
+    if ('problem' in read) {
+      setLimitsProblem({ text: read.problem, field: read.field });
+      document.getElementById(`new-campaign-${read.field}`)?.focus();
+      return;
+    }
+    setLimitsProblem(null);
     setBusy(true);
     try {
       const campaign = await api.createCampaign({
@@ -76,6 +87,8 @@ export function NewCampaignForm() {
         role,
         candidateText: text,
         dimensions: [...chosen],
+        expiresAt: read.limits.expiresAt,
+        maxCandidates: read.limits.maxCandidates,
       });
       toast.success('Campaign created', {
         description: 'Share its link on your careers page.',
@@ -122,6 +135,25 @@ export function NewCampaignForm() {
                 Shown to candidates who open the campaign’s link, above the form where they enter their email.
               </p>
             </div>
+          </Panel>
+
+          <Panel title="When it stops taking candidates" bodyClassName="space-y-3 p-4 sm:p-5">
+            <LimitsFields
+              idPrefix="new-campaign"
+              value={limits}
+              onChange={(next) => {
+                setLimits(next);
+                setLimitsProblem(null);
+              }}
+              invalid={limitsProblem?.field}
+              disabled={busy}
+            />
+            {limitsProblem && (
+              <p role="alert" className="text-sm text-danger">
+                {limitsProblem.text}
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground">You can change both later on the campaign’s page.</p>
           </Panel>
 
           <Panel

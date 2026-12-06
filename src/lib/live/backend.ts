@@ -36,7 +36,7 @@ export function clientIp(request: Request): string | undefined {
 // plain { message }.
 export async function callBackend(
   path: string,
-  options: { method: 'GET' | 'POST' | 'PATCH'; body?: unknown; userId?: string; clientIp?: string },
+  options: { method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; userId?: string; clientIp?: string },
 ): Promise<Response> {
   const backendUrl = process.env.BACKEND_URL;
   const adminKey = process.env.ADMIN_API_KEY;
