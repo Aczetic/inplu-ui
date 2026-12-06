@@ -62,26 +62,31 @@ function tilesFor(categories: CategoryId[]): TileData[] {
   });
 }
 
+// One grid for both columns, so tiles side by side share a row and its height: a description that wraps
+// to two lines can't push one column out of line with the other. Each tile is placed by its row and
+// column from md up; on phones the grid is one column and keeps the source order (left column first).
 export function MeasureTiles() {
   return (
-    <div className="mt-12 grid gap-3 md:grid-cols-2 md:gap-4">
-      {COLUMNS.map((categories, col) => (
-        <ul key={col} className="space-y-3 md:space-y-4">
-          {tilesFor(categories).map((tile) => (
-            // Tiles in the same row reach the screen together, so the right column follows a beat later.
-            <Tile key={tile.key} tile={tile} delay={col * 0.08} />
-          ))}
-        </ul>
-      ))}
-    </div>
+    <ul className="mt-12 grid gap-3 md:grid-cols-2 md:gap-4">
+      {COLUMNS.map((categories, col) =>
+        tilesFor(categories).map((tile, row) => (
+          // Tiles in the same row reach the screen together, so the right column follows a beat later.
+          <Tile key={tile.key} tile={tile} row={row} col={col} delay={col * 0.08} />
+        )),
+      )}
+    </ul>
   );
 }
 
-function Tile({ tile, delay }: { tile: TileData; delay: number }) {
+function Tile({ tile, row, col, delay }: { tile: TileData; row: number; col: number; delay: number }) {
   const Icon = tile.icon;
   return (
     <motion.li
-      className={cn('flex items-center gap-5 rounded-2xl border px-5 py-5 sm:px-6', tile.category ? 'bg-muted/40' : 'bg-card')}
+      className={cn(
+        'flex items-center gap-5 rounded-2xl border px-5 py-5 sm:px-6 md:[grid-column:var(--col)] md:[grid-row:var(--row)]',
+        tile.category ? 'bg-muted/40' : 'bg-card',
+      )}
+      style={{ '--row': row + 1, '--col': col + 1 } as React.CSSProperties}
       initial={{ opacity: 0, y: 16 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.6 }}
