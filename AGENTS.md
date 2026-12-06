@@ -5,7 +5,7 @@ Read this, then `README.md`. The backend and its spec live in the `eval-backend`
 ## What this is
 
 A Next.js 16 app with three parts:
-- **Public:** the landing page (`/`), the candidates' downloads page (`/start?code=…`, then `/start/claude-code`) and their status page (`/status?code=…`: submitted or not, in review, decided).
+- **Public:** the landing page (`/`), the candidates' downloads page (`/start?code=…`, then `/start/claude-code`), a campaign's careers-page link (`/start?c=<campaign id>`: enter your email, get your invite code by email) and their status page (`/status?code=…`: submitted or not, in review, decided).
 - **Recruiter dashboard:** `/dashboard/*`, with a sidebar.
 - **Sign-in:** `/login` and `/signup`: recruiter accounts with a code sent by email (live data), open with the mock; `/share/accept?token=…` for campaigns shared by email.
 
@@ -44,7 +44,7 @@ src/app/(marketing)/      landing page and /start (candidate)
 src/app/(app)/dashboard/  recruiter dashboard (sidebar layout, pages)
 src/app/login/, signup/   sign-in and sign-up (email, then the emailed code)
 src/app/share/accept/     a campaign shared by email: accept it, or sign in first
-src/app/api/              route handlers: auth (signup, code, verify), session (sign-out), admin (proxy to the backend), status (the candidate's public status)
+src/app/api/              route handlers: auth (signup, code, verify), session (sign-out), admin (proxy to the backend), status (the candidate's public status), campaign and apply (the careers-page link)
 src/proxy.ts              with live data, requires a session for /dashboard and /api/admin
 src/components/ui/        shadcn components (generated; change only through the shadcn CLI)
 src/components/{marketing,dashboard,candidate,campaigns,auth}/  page components
@@ -57,10 +57,9 @@ legacy/                   the previous plain-HTML UI, kept for reference
 - **Accounts follow eval-backend `docs/ACCOUNTS.md`.** With live data, `/login` and `/signup` ask the backend to email a 6-digit code; `/api/auth/verify` sets a signed cookie with the account id and email (7 days). The backend owns the code rules (10 minutes, resend after 2, 5 tries) and rate limits. Sessions can't be revoked one by one: changing `SESSION_SECRET` signs everyone out. With the mock, there is no sign-in: the forms accept any code, and every call acts for a demo account.
 - **Every live invite is in a campaign.** With live data an account sees only the invites inside its campaigns, so the Invites page requires an open campaign (the mock also offers "No campaign"). A 401 from the backend (unknown or unverified account) clears the session cookie and sends the page to `/login`.
 - **Mock is the default.** Live data needs the env vars in `.env.example`; production switches once the backend is deployed.
-- **No resend.** The backend has no resend-invite endpoint, so "Resend invite" says it isn't available with live data.
+- **Invite emails** (eval-backend `docs/ACCOUNTS.md`, "Candidate invite emails and the careers-page link"): the backend emails each new invite its code; the Invites page says "sent" only for invites the answer marks `emailed`. **Resend invite** (Invites table and candidate page) calls `POST /admin/invites/:id/resend`; it is disabled with a countdown until 2 minutes after `lastEmailedAt`.
 - **Old reports.** The backend scores rubric v2 (the same nine ids as `src/lib/rubric.ts`). Reports made before that hold v1 scores, which show as "not scored".
-- **Campaign links.** A campaign is one opening with its own link and chosen rubric dimensions (`Campaign` in `src/lib/types.ts`); campaigns are live, but `/start` doesn't read the campaign link's `?c=` yet.
-- **Invite emails** (Brevo) aren't sent yet; with live data the Invites page says so ("created", not "sent"). Decision emails are sent by the backend.
+- **Campaign links.** A campaign is one opening with its own link and chosen rubric dimensions (`Campaign` in `src/lib/types.ts`). `/start?c=<id>` shows the campaign's company, role and text (`/api/campaign`, from our data, never the URL) and an email form (`/api/apply`); the backend emails the invite code with a link to `/start/claude-code?code=…`. `/start` without `?c=` is the plain tool picker. Decision emails are sent by the backend too.
 - **Settings** (`/dashboard/settings`) saves to `PATCH /admin/me`; its rules are in `src/lib/account.ts`. Team access is per campaign (Share), and there is no notifications section. No demo content outside `src/lib/mock/`: a section the API doesn't back isn't shown.
 - **Decisions** (eval-backend `docs/ACCOUNTS.md`, "Candidate decisions"): Move forward / Not selected on a submitted candidate's page; final, and emailed to the candidate when there's an address.
 - **Plugin download** comes from the backend (`NEXT_PUBLIC_API_URL` + `/downloads/inplu-plugin.zip`); the plugin's source lives in the backend repo (`plugin/`).

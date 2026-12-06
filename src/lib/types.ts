@@ -32,6 +32,7 @@ export type InviteRow = {
   campaignId?: string; // missing for invites outside a campaign
   decision: Decision | null; // null until a recruiter decides; final once made
   decidedAt: string | null;
+  lastEmailedAt: string | null; // when the invite email last went out (null: never); Resend waits 2 minutes after it
 };
 
 export type Consent = { termsVersion: string; acceptedAt: string; pluginVersion: string | null; ip: string | null };
@@ -66,9 +67,12 @@ export type EventKind =
   | 'analysis_done'
   | 'analysis_failed'
   | 'invite_revoked'
+  | 'invite_resent' // the invite email was sent again (POST /admin/invites/:id/resend)
   | 'decision_made';
 
 // GET /admin/invites/:id/events (oldest first). `detail` is metadata only, never content.
+// invite_created has { role } from the dashboard, or { via: 'apply' } when the candidate applied through the
+// campaign's careers-page link.
 export type ActivityEvent = { id: string; at: string; kind: EventKind; detail: Record<string, unknown> };
 // GET /admin/events (newest first)
 export type FeedEvent = ActivityEvent & { invite: { id: string; candidateEmail: string; role: string } };
@@ -134,6 +138,10 @@ export type User = {
 // PATCH /admin/me: any of these; the answer is the updated User. null clears website or replyTo.
 export type AccountUpdate = Partial<Pick<User, 'name' | 'company' | 'website' | 'replyTo' | 'inviteTtlDays' | 'roles'>>;
 
+// POST /admin/invites, as the page gets it: the new row, and whether the candidate was emailed their code
+// (false when the invite has no email address or the hourly email limit was reached).
+export type CreatedInvite = InviteRow & { emailed: boolean };
+
 // POST /admin/invites/:id/decision. emailed: false when the invite has no email address or the email failed
 // (the decision is saved either way).
 export type DecisionResult = { ok: true; decision: Decision; decidedAt: string; emailed: boolean };
@@ -141,6 +149,10 @@ export type DecisionResult = { ok: true; decision: Decision; decidedAt: string; 
 // GET /v0/invites/:code/status (public, for the candidate's /status page). Never scores, the report or names.
 export type CandidateState = 'not_started' | 'in_review' | 'accepted' | 'not_selected' | 'expired' | 'revoked';
 export type CandidateStatus = { role: string | null; company: string | null; state: CandidateState };
+
+// GET /v0/campaigns/:id (public): what a candidate who opens a careers-page link (/start?c=<id>) sees.
+// open: false once the campaign is closed. company is null when the owner's account is gone.
+export type PublicCampaign = { role: string; company: string | null; candidateText: string; open: boolean };
 
 // A campaign: one job opening, with its own careers-page link and the rubric dimensions it is scored on.
 // The account that created it is its owner; people it is shared with see it as viewers.
@@ -150,7 +162,7 @@ export type Campaign = {
   id: string;
   name: string; // e.g. "Senior Backend Engineer, Q1"
   role: string; // the job role, e.g. "Backend Engineer"
-  candidateText: string; // shown to candidates on the downloads page
+  candidateText: string; // shown to candidates who open the careers-page link
   dimensions: DimensionId[]; // chosen from src/lib/rubric.ts, at least MIN_CAMPAIGN_DIMENSIONS, in rubric order
   status: CampaignStatus; // closed: no new candidates can start; existing ones keep their reports
   createdAt: string;

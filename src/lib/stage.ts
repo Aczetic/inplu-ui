@@ -40,6 +40,15 @@ export const STAGE_FILTERS: { key: StageKey; label: string }[] = [
   { key: 'revoked', label: 'Revoked' },
 ];
 
+// The invite email goes out at most once per 2 minutes (eval-backend docs/ACCOUNTS.md): Resend waits until then.
+export const INVITE_RESEND_SECONDS = 120;
+export function resendWaitSeconds(lastEmailedAt: string | null, now = Date.now()): number {
+  if (!lastEmailedAt) return 0;
+  const left = Math.ceil((Date.parse(lastEmailedAt) + INVITE_RESEND_SECONDS * 1000 - now) / 1000);
+  // Never more than the full wait, even when `now` is a little stale.
+  return Math.min(INVITE_RESEND_SECONDS, Math.max(0, left));
+}
+
 export const plural = (n: number, word: string, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 
 // First match wins: revoked, expired, report done/failed/analysing, submitted, shared, accepted, opened, invited.

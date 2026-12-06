@@ -12,12 +12,14 @@ import type {
   Campaign,
   CampaignStatus,
   CandidateStatus,
+  CreatedInvite,
   Decision,
   DecisionResult,
   FeedEvent,
   InviteDetail,
   InviteRow,
   NewCampaign,
+  PublicCampaign,
   ReportRow,
   User,
 } from './types';
@@ -35,15 +37,17 @@ export const api = {
   listEvents: (opts: { limit?: number; beforeId?: string } = {}): Promise<FeedEvent[]> => source.listEvents(opts),
   // GET /admin/reports/:inviteId (null before the candidate submits)
   getReport: (inviteId: string): Promise<ReportRow | null> => source.getReport(inviteId),
-  // POST /admin/invites, once per email, optionally in a campaign; sending the email (Brevo) comes later
-  createInvites: (input: { emails: string[]; role: string; campaignId?: string }): Promise<InviteRow[]> => source.createInvites(input),
+  // POST /admin/invites, once per email, optionally in a campaign. The backend emails each candidate their
+  // code; `emailed` says whether it did.
+  createInvites: (input: { emails: string[]; role: string; campaignId?: string }): Promise<CreatedInvite[]> => source.createInvites(input),
   // POST /admin/invites/:id/revoke
   revokeInvite: (id: string): Promise<{ ok: true; status: 'revoked'; revokedAt: string }> => source.revokeInvite(id),
   // POST /admin/reports/:inviteId/retry
   retryReport: (inviteId: string): Promise<{ ok: true; status: 'queued' }> => source.retryReport(inviteId),
   // POST /admin/invites/:id/decision: final; emails the candidate when the invite has an address
   decideInvite: (id: string, decision: Decision): Promise<DecisionResult> => source.decideInvite(id, decision),
-  // Not in the backend yet: re-sends the invite email (the live version says it isn't available)
+  // POST /admin/invites/:id/resend: emails the candidate their code again. 409 when the invite is closed or
+  // has no email address; 429 within 2 minutes of the last email (the message says how long to wait).
   resendInvite: (id: string): Promise<{ ok: true }> => source.resendInvite(id),
 
   // GET /admin/me: the signed-in account (the demo account with the mock)
@@ -54,6 +58,14 @@ export const api = {
   // The candidate's public status page (/status): GET /v0/invites/:code/status, through /api/status with
   // live data. null for an unknown code.
   getCandidateStatus: (code: string): Promise<CandidateStatus | null> => source.getCandidateStatus(code),
+
+  // A campaign's careers-page link (/start?c=<id>), public. With live data both go through our route
+  // handlers (/api/campaign, /api/apply), which call the backend from the server.
+  // GET /v0/campaigns/:id: the role, company and text to show; null for an unknown or malformed id.
+  getPublicCampaign: (id: string): Promise<PublicCampaign | null> => source.getPublicCampaign(id),
+  // POST /v0/campaigns/:id/apply: the backend emails the candidate an invite code. Errors carry the status:
+  // 400 bad email, 404 unknown campaign, 409 closed, 429 too many tries.
+  applyToCampaign: (id: string, email: string): Promise<{ ok: true }> => source.applyToCampaign(id, email),
 
   // Campaigns (eval-backend docs/ACCOUNTS.md): the account's own and those shared with it.
   // GET /admin/campaigns

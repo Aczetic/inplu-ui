@@ -32,6 +32,7 @@ const ALLOWED: Record<Method, RegExp[]> = {
   POST: [
     /^invites$/, // create an invite
     new RegExp(`^invites/${ID}/revoke$`),
+    new RegExp(`^invites/${ID}/resend$`), // email the invite code again (429 within 2 minutes of the last email)
     new RegExp(`^invites/${ID}/decision$`), // move forward or not selected (final; emails the candidate)
     new RegExp(`^reports/${ID}/retry$`),
     /^campaigns$/, // create a campaign

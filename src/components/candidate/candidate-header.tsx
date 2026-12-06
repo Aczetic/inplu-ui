@@ -3,6 +3,8 @@
 // Name, contact, invite code, stage, the six-step progress and the actions. Once the candidate has
 // submitted, any member of the campaign can make the final decision (Move forward or Not selected); the
 // backend emails the candidate when there's an address (eval-backend docs/ACCOUNTS.md, "Candidate decisions").
+// Resend invite emails the code again (POST /admin/invites/:id/resend) while the invite is open and has an
+// address; the toast says so only after the backend answers.
 import { useState } from 'react';
 import Link from 'next/link';
 import { cn } from 'cn';
@@ -20,7 +22,9 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { DecisionBadge, StageBadge, TONE_DOT } from '@/components/dashboard/status';
+import { useResendWait } from '@/components/dashboard/use-resend-wait';
 import { api } from '@/lib/api';
+import { formatCountdown } from '@/lib/auth';
 import { STAGE_STEPS, type Stage } from '@/lib/stage';
 import type { Decision, InviteDetail } from '@/lib/types';
 import { PRESS, type CandidateData } from './shared';
@@ -34,6 +38,7 @@ export function CandidateHeader({ data, stage, name, onChanged }: { data: Candid
 
   const closed = invite.status === 'completed' || invite.status === 'revoked' || stage.key === 'expired';
   const canRevoke = invite.status !== 'completed' && !stage.ended;
+  const resendWait = useResendWait(invite.lastEmailedAt); // the invite email goes out at most once per 2 minutes
   // Retry lives in the report panel, next to the reason it failed or is stuck.
 
   async function run(kind: 'resend' | 'revoke') {
@@ -41,15 +46,17 @@ export function CandidateHeader({ data, stage, name, onChanged }: { data: Candid
     try {
       if (kind === 'resend') {
         await api.resendInvite(invite.id);
-        toast.success(`Invite sent again to ${invite.candidateEmail}`);
+        toast.success(`Invite email sent again to ${invite.candidateEmail}`);
+        onChanged();
       } else {
         await api.revokeInvite(invite.id);
         setRevokeOpen(false);
         toast.success('Invite revoked. The plugin will refuse new uploads for this code.');
+        onChanged();
       }
-      onChanged();
     } catch (err) {
       toast.error(errorMessage(err));
+      if (kind === 'resend') onChanged(); // e.g. a 429: reload lastEmailedAt so the countdown shows
     } finally {
       setBusy(null);
     }
@@ -93,10 +100,10 @@ export function CandidateHeader({ data, stage, name, onChanged }: { data: Candid
 
         <div className="flex flex-wrap items-center gap-2">
           {invite.status === 'completed' && <DecisionControls invite={invite} name={name} onChanged={onChanged} />}
-          {!closed && (
-            <Button size="sm" variant="outline" className={PRESS} onClick={() => run('resend')} disabled={busy !== null}>
+          {!closed && invite.candidateEmail && (
+            <Button size="sm" variant="outline" className={PRESS} onClick={() => run('resend')} disabled={busy !== null || resendWait > 0}>
               {busy === 'resend' ? <Loader2 className="animate-spin" aria-hidden /> : <Mail aria-hidden />}
-              Resend invite
+              {resendWait > 0 ? `Resend in ${formatCountdown(resendWait)}` : 'Resend invite'}
             </Button>
           )}
           {canRevoke && (

@@ -8,6 +8,7 @@ personal details and scores the work; recruiters see the analysis, never the pro
 |---|---|---|
 | Landing | `/` | Recruiters evaluating the product |
 | Start page | `/start?code=INV-XXXX-XXXX` | Candidates, from the invite email: install steps and download |
+| Careers-page link | `/start?c=<campaign id>` | Candidates, from a company's careers page: the opening, then their email; the invite code arrives by email |
 | Status | `/status?code=INV-XXXX-XXXX` | Candidates: where their application stands (linked from the decision emails) |
 | Sign-in | `/login`, `/signup` | Recruiters: an account per person, signed in with a code sent by email (live data); open with the mock |
 | Shared campaign | `/share/accept?token=…` | Recruiters a campaign was shared with, from the email |
@@ -79,7 +80,7 @@ Set these in Project Settings > Environment Variables, then redeploy:
 | `SESSION_SECRET` | 32+ random characters; changing it signs everyone out |
 | `NEXT_PUBLIC_API_URL` | the backend's public URL, for the plugin download link (read at build time) |
 
-On the backend, set `APP_URL` to this site's address, so the links in share emails open here.
+On the backend, set `APP_URL` to this site's address, so the links in share, invite and decision emails open here.
 
 Leave `NEXT_PUBLIC_DATA_SOURCE` unset (for example on preview deployments) to keep the mock.
 
@@ -90,7 +91,6 @@ so the rubric can change without UI work.
 
 The app runs on mock data by default and on the real backend with the variables above. The next steps, in order:
 1. Deploy the backend and switch production to live data.
-2. Invite emails through Brevo, with a link to `/start?code=…`, and a resend endpoint.
-3. Publish the plugin under the `PLUGIN` names in `src/lib/brand.ts`.
+2. Publish the plugin under the `PLUGIN` names in `src/lib/brand.ts`.
 
 `legacy/` holds the previous plain-HTML version for reference. Coding agents: see `AGENTS.md`.

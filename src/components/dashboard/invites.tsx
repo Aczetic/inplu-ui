@@ -19,26 +19,25 @@ import { roleSuggestions } from '@/lib/account';
 import { api } from '@/lib/api';
 import { LIVE_DATA } from '@/lib/live/mode';
 import { inviteStage, plural } from '@/lib/stage';
-import type { Campaign, InviteRow } from '@/lib/types';
+import type { Campaign, CreatedInvite, InviteRow } from '@/lib/types';
 import { formatDateTime, timeAgo } from '@/lib/wording';
+import { formatCountdown } from '@/lib/auth';
 import { CopyButton } from './copy-button';
 import { checkEntries, parseCsv, parseText, type Checked, type Entry } from './invite-parse';
 import { FadeIn, StaggerItem, StaggerList } from './motion';
 import { EmptyState, PageHeader, Panel } from './page-header';
 import { displayName, StageBadge, StatusBadge } from './status';
 import { invalidate, useCampaigns, useInvites, useMe } from './use-data';
+import { useResendWait } from './use-resend-wait';
 import { useSettled } from './use-settled';
 
 // The campaign picker's value for "no campaign" (mock only: with live data an account sees only the
 // invites inside its campaigns, so every invite needs one).
 const NO_CAMPAIGN = 'none';
 
-// With live data the backend doesn't email invites yet (eval-backend docs/ACCOUNTS.md: candidate invite
-// emails come later), so the page says so instead of claiming an email went out. The mock shows the
-// planned flow.
-const INVITE_EMAILS_SENT = !LIVE_DATA;
-const CREATED_WORD = INVITE_EMAILS_SENT ? 'sent' : 'created';
-const SEND_WORDS = INVITE_EMAILS_SENT ? { verb: 'Send', busy: 'Sending' } : { verb: 'Create', busy: 'Creating' };
+// The backend emails each new invite its code (eval-backend docs/ACCOUNTS.md, "Candidate invite emails and
+// the careers-page link"); each created invite says whether it was emailed, and the page says "sent" only
+// for those. The mock answers the same way without sending anything.
 
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 
@@ -48,7 +47,7 @@ const isOpen = (inv: InviteRow) => !['revoked', 'expired', 'report', 'failed', '
 export function Invites() {
   const { invites, loading } = useInvites();
   const { me } = useMe();
-  const [created, setCreated] = useState<{ rows: InviteRow[]; names: Record<string, string | undefined> } | null>(null);
+  const [created, setCreated] = useState<{ rows: CreatedInvite[]; names: Record<string, string | undefined> } | null>(null);
   // How long invites last is the account's setting (Settings > Invites).
   const validity = me ? (
     <>
@@ -100,7 +99,7 @@ function InviteForm({
 }: {
   invites: InviteRow[];
   accountRoles: string[];
-  onCreated: (rows: InviteRow[], names: Record<string, string | undefined>) => void;
+  onCreated: (rows: CreatedInvite[], names: Record<string, string | undefined>) => void;
 }) {
   const [text, setText] = useState('');
   // The preview checks the addresses once typing pauses (or on blur, or when a separator is typed), so a
@@ -199,7 +198,10 @@ function InviteForm({
         campaignId: campaign?.id,
       });
       const names = Object.fromEntries(toSend.map((r) => [r.email, r.name]));
-      toast.success(`${plural(rows.length, 'invite')} ${CREATED_WORD}`, { description: `For the ${inviteRole} role.` });
+      const notEmailed = rows.filter((r) => !r.emailed).length;
+      toast.success(createdTitle(rows), {
+        description: notEmailed ? `${notEmailed} not emailed: send their codes yourself.` : `For the ${inviteRole} role.`,
+      });
       invalidate();
       setText('');
       settleText('');
@@ -335,17 +337,10 @@ function InviteForm({
 
         <div className="flex gap-2.5 rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          {INVITE_EMAILS_SENT ? (
-            <p>
-              Each candidate gets an email with their invite code and a link to the downloads page, which explains how to install the plugin and choose which
-              sessions to share.
-            </p>
-          ) : (
-            <p>
-              Invite emails aren&rsquo;t sent yet. After you create the invites, send each candidate their code and a link to the downloads page, which explains
-              how to install the plugin and choose which sessions to share.
-            </p>
-          )}
+          <p>
+            Each candidate gets an email with their invite code and a link to the downloads page, which explains how to install the plugin and choose which
+            sessions to share.
+          </p>
         </div>
       </div>
 
@@ -405,7 +400,7 @@ function InviteForm({
           <p className="text-xs text-muted-foreground">{skipped > 0 ? 'Skipped addresses are not sent.' : ' '}</p>
           <Button onClick={send} disabled={(ready.length === 0 && !typing) || sending} className="sm:min-w-36">
             {sending ? <RotateCw className="animate-spin" /> : <Send />}
-            {sending ? SEND_WORDS.busy : ready.length ? `${SEND_WORDS.verb} ${plural(ready.length, 'invite')}` : `${SEND_WORDS.verb} invites`}
+            {sending ? 'Sending' : ready.length ? `Send ${plural(ready.length, 'invite')}` : 'Send invites'}
           </Button>
         </div>
       </div>
@@ -415,8 +410,18 @@ function InviteForm({
 
 /* ---------- After sending ---------- */
 
-function Created({ rows, names, onMore }: { rows: InviteRow[]; names: Record<string, string | undefined>; onMore: () => void }) {
+// "3 invites sent" when every one was emailed; otherwise how many were created and how many emailed.
+function createdTitle(rows: CreatedInvite[]): string {
+  const emailed = rows.filter((r) => r.emailed).length;
+  if (emailed === rows.length) return `${plural(rows.length, 'invite')} sent`;
+  if (emailed === 0) return `${plural(rows.length, 'invite')} created, not emailed`;
+  return `${plural(rows.length, 'invite')} created, ${emailed} emailed`;
+}
+
+function Created({ rows, names, onMore }: { rows: CreatedInvite[]; names: Record<string, string | undefined>; onMore: () => void }) {
   const all = rows.map((r) => `${r.candidateEmail}\t${r.code}`).join('\n');
+  const notEmailed = rows.filter((r) => !r.emailed);
+  const downloadsLink = `${typeof window === 'undefined' ? '' : window.location.origin}/start`;
   return (
     <Panel bodyClassName="p-4 sm:p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
@@ -430,13 +435,11 @@ function Created({ rows, names, onMore }: { rows: InviteRow[]; names: Record<str
             <Check className="size-4" />
           </motion.span>
           <div>
-            <h2 className="font-medium">
-              {plural(rows.length, 'invite')} {CREATED_WORD}
-            </h2>
+            <h2 className="font-medium">{createdTitle(rows)}</h2>
             <p className="text-sm text-muted-foreground">
-              {INVITE_EMAILS_SENT
+              {notEmailed.length === 0
                 ? 'Each candidate has an email with their code and a link to the downloads page. The codes are below if you need to share one another way.'
-                : `Invite emails aren’t sent yet. Send each candidate their code below with a link to the downloads page: ${typeof window === 'undefined' ? '' : window.location.origin}/start.`}
+                : `${notEmailed.length === rows.length ? 'None of them were' : `${notEmailed.length} of them weren’t`} emailed (no email address, or the hourly email limit was reached). Send those candidates their code below with a link to the downloads page: ${downloadsLink}.`}
             </p>
           </div>
         </div>
@@ -457,6 +460,11 @@ function Created({ rows, names, onMore }: { rows: InviteRow[]; names: Record<str
               <p className="truncate text-sm font-medium">{names[r.candidateEmail] ?? displayName(r)}</p>
               <p className="truncate text-xs text-muted-foreground">{r.candidateEmail}</p>
             </div>
+            {!r.emailed && (
+              <StatusBadge tone="amber" className="shrink-0">
+                Not emailed
+              </StatusBadge>
+            )}
             <code className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-xs tabular-nums">{r.code}</code>
             <CopyButton value={r.code} label={`Copy code for ${r.candidateEmail}`} />
           </StaggerItem>
@@ -470,6 +478,7 @@ function Created({ rows, names, onMore }: { rows: InviteRow[]; names: Record<str
 
 function InviteActions({ inv, busy, onResend, onRevoke }: { inv: InviteRow; busy: boolean; onResend: (inv: InviteRow) => void; onRevoke: (inv: InviteRow) => void }) {
   const open = isOpen(inv);
+  const wait = useResendWait(inv.lastEmailedAt); // the invite email goes out at most once per 2 minutes
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -481,9 +490,9 @@ function InviteActions({ inv, busy, onResend, onRevoke }: { inv: InviteRow; busy
         <DropdownMenuItem asChild>
           <Link href={`/dashboard/candidates/${inv.id}`}>Open candidate</Link>
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={!open} onSelect={() => onResend(inv)}>
+        <DropdownMenuItem disabled={!open || !inv.candidateEmail || wait > 0} onSelect={() => onResend(inv)} className="whitespace-nowrap tabular-nums">
           <Send />
-          Resend invite
+          {open && wait > 0 ? `Resend in ${formatCountdown(wait)}` : 'Resend invite'}
         </DropdownMenuItem>
         <DropdownMenuItem disabled={!open} variant="destructive" onSelect={() => onRevoke(inv)}>
           <X />
@@ -504,10 +513,12 @@ function SentInvites({ invites, loading }: { invites: InviteRow[]; loading: bool
     setBusy(inv.id);
     try {
       await api.resendInvite(inv.id);
-      toast.success(`Invite sent again to ${inv.candidateEmail}`);
+      toast.success(`Invite email sent again to ${inv.candidateEmail}`);
     } catch (err) {
       toast.error(errorText(err, "The invite couldn't be sent again."));
     } finally {
+      // Either way, reload: lastEmailedAt restarts the countdown, and the timeline gains "Invite email sent again".
+      invalidate();
       setBusy(null);
     }
   }

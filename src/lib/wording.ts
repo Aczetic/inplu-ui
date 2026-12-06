@@ -39,6 +39,7 @@ const pluginWords = (v: unknown) => (typeof v === 'string' && v ? `Plugin ${v}` 
 // The fields event details can carry (spec §7.3); each kind uses a few of them.
 type EventDetail = {
   role?: string;
+  via?: string; // invite_created, invite_resent: 'apply' when it came through the careers-page link
   pluginVersion?: string | null;
   termsVersion?: string;
   parentSessionId?: string | null;
@@ -62,7 +63,10 @@ export const DECISION_LABEL: Record<Decision, string> = {
 export function describeEvent(e: Pick<ActivityEvent, 'kind' | 'detail'>): { text: string; meta?: string; problem?: boolean } {
   const d = e.detail as EventDetail;
   switch (e.kind) {
-    case 'invite_created': return { text: d.role ? `Invited for the ${d.role} role` : 'Invited' };
+    case 'invite_created':
+      if (d.via === 'apply') return { text: 'Applied through the careers-page link' };
+      return { text: d.role ? `Invited for the ${d.role} role` : 'Invited' };
+    case 'invite_resent': return { text: 'Invite email sent again', meta: d.via === 'apply' ? 'Asked for again through the careers-page link' : undefined };
     case 'invite_opened': return { text: 'Opened the plugin', meta: pluginWords(d.pluginVersion) };
     case 'terms_accepted': return { text: 'Accepted the terms', meta: [d.termsVersion && `Terms ${d.termsVersion}`, pluginWords(d.pluginVersion)].filter(Boolean).join(' · ') };
     case 'upload_stored': {
@@ -84,6 +88,9 @@ export function describeEvent(e: Pick<ActivityEvent, 'kind' | 'detail'>): { text
     default: return { text: capitalize(String(e.kind).replace(/_/g, ' ')) };
   }
 }
+
+// POST /admin/invites/:id/resend answers 429 { retryAfterSeconds } within 2 minutes of the last email.
+export const resendWaitText = (seconds: number) => `You can resend in ${plural(Math.max(1, Math.ceil(seconds)), 'second')}.`;
 
 const RULE_NAMES: Record<string, string> = {
   'stripe-access-token': 'Stripe live key',

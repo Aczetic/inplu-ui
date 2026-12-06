@@ -1,7 +1,7 @@
 'use client';
 
 // Create a campaign: name, role, the text candidates see, and which rubric dimensions it scores
-// (all by default, at least MIN_CAMPAIGN_DIMENSIONS). A preview shows what the downloads page will say.
+// (all by default, at least MIN_CAMPAIGN_DIMENSIONS). A preview shows what the careers-page link will show.
 import { ArrowLeft, Check, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -119,7 +119,7 @@ export function NewCampaignForm() {
               <Label htmlFor="campaign-text">Message for the candidates</Label>
               <Textarea id="campaign-text" value={text} onChange={(e) => setText(e.target.value)} className="min-h-24" aria-describedby="campaign-text-help" />
               <p id="campaign-text-help" className="text-xs text-muted-foreground">
-                Shown on the downloads page, above the install steps, once campaign links go live.
+                Shown to candidates who open the campaign’s link, above the form where they enter their email.
               </p>
             </div>
           </Panel>
@@ -170,15 +170,17 @@ export function NewCampaignForm() {
         <div className="space-y-4 lg:sticky lg:top-20">
           <Panel title="What candidates see" bodyClassName="space-y-2 p-4">
             <div className="rounded-lg border bg-background p-4">
-              <p className="text-xs text-muted-foreground">{me?.company || 'Your company'}</p>
-              <p className={cn('mt-0.5 font-semibold tracking-tight break-words', !previewRole && 'text-muted-foreground')}>{previewRole || 'Role'}</p>
+              <p className="text-xs text-muted-foreground">For candidates</p>
+              <p className="mt-0.5 font-semibold tracking-tight break-words">
+                <span className={cn(!previewRole && 'text-muted-foreground')}>{previewRole || 'Role'}</span> at {me?.company || 'Your company'}
+              </p>
               {previewText && <p className="mt-2 text-sm leading-relaxed break-words whitespace-pre-line text-foreground/85">{previewText}</p>}
               <div className="mt-4 space-y-1.5" aria-hidden>
                 <div className="h-2 w-24 rounded-full bg-muted" />
                 <div className="h-2 w-40 rounded-full bg-muted" />
               </div>
             </div>
-            <p className="text-xs text-muted-foreground">Your company name from Settings goes at the top. The install steps follow.</p>
+            <p className="text-xs text-muted-foreground">Your company name from Settings goes in the heading. Candidates then enter their email and get their invite code by email.</p>
           </Panel>
 
           <div className="space-y-2">

@@ -5,19 +5,22 @@
 
 import { checkAccountUpdate, cleanRoles } from '../account';
 import { chosenDimensions, MIN_CAMPAIGN_DIMENSIONS, overallScore } from '../rubric';
-import { canRetryReport, isFlagged } from '../stage';
+import { canRetryReport, isFlagged, resendWaitSeconds } from '../stage';
+import { resendWaitText } from '../wording';
 import type {
   AccountUpdate,
   ActivityEvent,
   Campaign,
   CampaignStatus,
   CandidateStatus,
+  CreatedInvite,
   Decision,
   DecisionResult,
   FeedEvent,
   InviteDetail,
   InviteRow,
   NewCampaign,
+  PublicCampaign,
   ReportRow,
   User,
 } from '../types';
@@ -197,6 +200,7 @@ function toRow(inv: MockInvite): InviteRow {
     campaignId: inv.campaignId,
     decision: inv.decision,
     decidedAt: inv.decidedAt,
+    lastEmailedAt: lastEmailedAt.get(inv.id) ?? null,
   };
 }
 
@@ -283,9 +287,33 @@ const nameFromEmail = (email: string) =>
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+// When each invite's email was last "sent" (the mock sends nothing), for the 2-minute resend wait.
+const lastEmailedAt = new Map<string, string>();
+
+// A new pending invite with a fresh code, at the front of the list. Shared by the dashboard and the
+// careers-page link.
+function addInvite(fields: { email: string; role: string; campaignId?: string; createdVia?: Record<string, unknown> }): MockInvite {
+  const now = nowIso();
+  const inv = makeInvite({
+    id: newId(),
+    code: newInviteCode(),
+    candidateEmail: fields.email,
+    candidateName: nameFromEmail(fields.email),
+    role: fields.role,
+    status: 'pending',
+    createdAt: now,
+    events: [],
+    campaignId: fields.campaignId,
+  });
+  pushEvent(inv, 'invite_created', fields.createdVia ?? { role: fields.role }, now);
+  INVITES.unshift(inv);
+  if (fields.email) lastEmailedAt.set(inv.id, now);
+  return inv;
+}
+
 // POST /admin/invites, once per email. 400 for an invalid email or a missing role; 404 for an unknown
 // campaign, 409 for a closed one.
-export async function createInvites(input: { emails: string[]; role: string; campaignId?: string }): Promise<InviteRow[]> {
+export async function createInvites(input: { emails: string[]; role: string; campaignId?: string }): Promise<CreatedInvite[]> {
   await delay();
   tick();
   const role = input.role.trim();
@@ -298,24 +326,9 @@ export async function createInvites(input: { emails: string[]; role: string; cam
   if (input.campaignId && !campaign) throw new ApiError(404, 'That campaign wasn’t found.');
   if (campaign?.status === 'closed') throw new ApiError(409, 'That campaign is closed. Reopen it to invite candidates.');
 
-  const created = emails.map((email) => {
-    const now = nowIso();
-    const inv = makeInvite({
-      id: newId(),
-      code: newInviteCode(),
-      candidateEmail: email,
-      candidateName: nameFromEmail(email),
-      role,
-      status: 'pending',
-      createdAt: now,
-      events: [],
-      campaignId: input.campaignId,
-    });
-    pushEvent(inv, 'invite_created', { role }, now);
-    INVITES.unshift(inv);
-    return inv;
-  });
-  return clone(created.map(toRow));
+  // Every invite here has an address, so the backend would email them all (the mock sends nothing).
+  const created = emails.map((email) => addInvite({ email, role, campaignId: input.campaignId }));
+  return clone(created.map((inv) => ({ ...toRow(inv), emailed: Boolean(inv.candidateEmail) })));
 }
 
 // POST /admin/invites/:id/revoke. Revoking twice returns the same answer; 404 unknown, 409 completed.
@@ -380,7 +393,9 @@ export async function getCandidateStatus(code: string): Promise<CandidateStatus 
   return { role: inv.role || null, company: ME.company || null, state };
 }
 
-// Not in the backend yet: sends the invite email again. 409 once the invite is closed.
+// POST /admin/invites/:id/resend: "emails" the invite again (the mock sends nothing) and adds an
+// invite_resent event. 409 once the invite is closed or without an address; 429 within 2 minutes of the
+// last email (creating the invite counts).
 export async function resendInvite(id: string): Promise<{ ok: true }> {
   await delay();
   tick();
@@ -393,6 +408,40 @@ export async function resendInvite(id: string): Promise<{ ok: true }> {
   };
   const expired = Date.parse(inv.expiresAt) < Date.now();
   if (closed[inv.status] || expired) throw new ApiError(409, closed[inv.status] ?? closed.expired);
+  if (!inv.candidateEmail) throw new ApiError(409, 'This invite has no email address.');
+  const wait = resendWaitSeconds(lastEmailedAt.get(inv.id) ?? null);
+  if (wait > 0) throw new ApiError(429, resendWaitText(wait));
+  const now = nowIso();
+  lastEmailedAt.set(inv.id, now);
+  pushEvent(inv, 'invite_resent', {}, now);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The careers-page link (/start?c=<id>), public
+// ---------------------------------------------------------------------------------------------
+
+// GET /v0/campaigns/:id: null for an unknown id (the backend answers 404). The company is the demo account's.
+export async function getPublicCampaign(id: string): Promise<PublicCampaign | null> {
+  await delay();
+  const c = findCampaign(id);
+  if (!c) return null;
+  return { role: c.role, company: ME.company || null, candidateText: c.candidateText, open: c.status === 'open' };
+}
+
+// POST /v0/campaigns/:id/apply: the first time for an email, a new invite in the campaign (event
+// invite_created { via: 'apply' }); after that, nothing new (the backend may email the same code again).
+// 400 bad email, 404 unknown campaign, 409 closed. The mock sends no email and has no rate limits.
+export async function applyToCampaign(id: string, email: string): Promise<{ ok: true }> {
+  await delay();
+  tick();
+  const address = email.trim().toLowerCase();
+  if (!EMAIL_PATTERN.test(address)) throw new ApiError(400, 'Enter a valid email address.');
+  const c = findCampaign(id);
+  if (!c) throw new ApiError(404, 'No campaign with this id.');
+  if (c.status !== 'open') throw new ApiError(409, 'This campaign is closed.');
+  const existing = INVITES.find((inv) => inv.campaignId === c.id && inv.candidateEmail === address);
+  if (!existing) addInvite({ email: address, role: c.role, campaignId: c.id, createdVia: { via: 'apply' } });
   return { ok: true };
 }
 

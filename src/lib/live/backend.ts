@@ -79,6 +79,10 @@ export async function relayAuthAnswer(upstream: Response): Promise<Response> {
   );
 }
 
+// Campaign and invite ids are UUIDs. Checked before an id goes into a backend path.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const isUuid = (value: string | null | undefined): value is string => Boolean(value && UUID.test(value));
+
 // The JSON body of a request as an object of strings, keeping only `fields` (anything else is dropped,
 // so the browser can't send the backend fields we don't mean to pass on). Missing fields become ''.
 export async function readFields<K extends string>(request: Request, fields: readonly K[]): Promise<Record<K, string>> {

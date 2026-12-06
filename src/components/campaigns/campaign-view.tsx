@@ -76,7 +76,8 @@ function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; inv
   const [busy, setBusy] = useState(false);
   const closed = campaign.status === 'closed';
   const owner = campaign.access === 'owner';
-  // The link is stored relative; show it in full so it can go straight onto a careers page.
+  // The link is stored relative; show it in full, with this site's public address, so it can go straight
+  // onto a careers page.
   // Safe to read window here: this only renders in the browser, once the campaign has loaded.
   const fullLink = typeof window === 'undefined' ? campaign.link : `${window.location.origin}${campaign.link}`;
   const { ranked, rest } = rankRows(invites);
@@ -125,7 +126,9 @@ function Loaded({ campaign, invites, invitesLoading }: { campaign: Campaign; inv
 
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Panel title="Careers-page link" bodyClassName="space-y-2 p-4">
-          <p className="text-sm text-muted-foreground">Share this link on your careers page.</p>
+          <p className="text-sm text-muted-foreground">
+            Share this link on your careers page. Candidates who open it enter their email and get their invite code by email.
+          </p>
           <div className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pr-1.5 pl-3">
             <code className="min-w-0 flex-1 truncate font-mono text-[13px]" title={fullLink}>
               {fullLink}
