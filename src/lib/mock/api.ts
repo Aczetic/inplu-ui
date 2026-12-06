@@ -10,6 +10,7 @@ import { resendWaitText } from '../wording';
 import type {
   AccountUpdate,
   ActivityEvent,
+  ApplyResult,
   Campaign,
   CampaignStatus,
   CandidateStatus,
@@ -429,10 +430,12 @@ export async function getPublicCampaign(id: string): Promise<PublicCampaign | nu
   return { role: c.role, company: ME.company || null, candidateText: c.candidateText, open: c.status === 'open' };
 }
 
-// POST /v0/campaigns/:id/apply: the first time for an email, a new invite in the campaign (event
-// invite_created { via: 'apply' }); after that, nothing new (the backend may email the same code again).
-// 400 bad email, 404 unknown campaign, 409 closed. The mock sends no email and has no rate limits.
-export async function applyToCampaign(id: string, email: string): Promise<{ ok: true }> {
+// POST /v0/campaigns/:id/apply, as the backend decides it from the latest invite for that email in the
+// campaign: none → a new invite (event invite_created { via: 'apply' }); open → alreadyInvited, the same code
+// "re-sent" (invite_resent { via: 'apply' }) unless within the 2-minute wait (retryAfterSeconds);
+// completed, expired or revoked → alreadyUsed, nothing sent. 400 bad email, 404 unknown campaign, 409 closed.
+// The mock sends no email and has no rate limits.
+export async function applyToCampaign(id: string, email: string): Promise<ApplyResult> {
   await delay();
   tick();
   const address = email.trim().toLowerCase();
@@ -440,9 +443,20 @@ export async function applyToCampaign(id: string, email: string): Promise<{ ok: 
   const c = findCampaign(id);
   if (!c) throw new ApiError(404, 'No campaign with this id.');
   if (c.status !== 'open') throw new ApiError(409, 'This campaign is closed.');
-  const existing = INVITES.find((inv) => inv.campaignId === c.id && inv.candidateEmail === address);
-  if (!existing) addInvite({ email: address, role: c.role, campaignId: c.id, createdVia: { via: 'apply' } });
-  return { ok: true };
+  // New invites go to the front of INVITES, so find() gives the latest one.
+  const latest = INVITES.find((inv) => inv.campaignId === c.id && inv.candidateEmail?.toLowerCase() === address);
+  if (!latest) {
+    addInvite({ email: address, role: c.role, campaignId: c.id, createdVia: { via: 'apply' } });
+    return { ok: true, alreadyInvited: false, alreadyUsed: false };
+  }
+  const open = (latest.status === 'pending' || latest.status === 'accepted') && Date.parse(latest.expiresAt) > Date.now();
+  if (!open) return { ok: true, alreadyInvited: false, alreadyUsed: true };
+  const wait = resendWaitSeconds(lastEmailedAt.get(latest.id) ?? null);
+  if (wait > 0) return { ok: true, alreadyInvited: true, alreadyUsed: false, retryAfterSeconds: wait };
+  const now = nowIso();
+  lastEmailedAt.set(latest.id, now);
+  pushEvent(latest, 'invite_resent', { via: 'apply' }, now);
+  return { ok: true, alreadyInvited: true, alreadyUsed: false };
 }
 
 // ---------------------------------------------------------------------------------------------

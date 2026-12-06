@@ -92,6 +92,15 @@ export function describeEvent(e: Pick<ActivityEvent, 'kind' | 'detail'>): { text
 // POST /admin/invites/:id/resend answers 429 { retryAfterSeconds } within 2 minutes of the last email.
 export const resendWaitText = (seconds: number) => `You can resend in ${plural(Math.max(1, Math.ceil(seconds)), 'second')}.`;
 
+// POST /v0/campaigns/:id/apply (ApplyResult) when the email already has an invite in the campaign: re-sent,
+// within the 2-minute wait (retryAfterSeconds), or used up (completed, expired or revoked: nothing sent).
+export function alreadyInvitedText(answer: { alreadyInvited: boolean; retryAfterSeconds?: number }): string | null {
+  if (!answer.alreadyInvited) return null;
+  return answer.retryAfterSeconds
+    ? 'You already have an invite code. Check your email — you can ask again in a couple of minutes.'
+    : 'You already have an invite code. We’ve sent it to your email again.';
+}
+
 const RULE_NAMES: Record<string, string> = {
   'stripe-access-token': 'Stripe live key',
   'url-with-password': 'Database URL with password',

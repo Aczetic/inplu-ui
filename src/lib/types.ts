@@ -154,6 +154,12 @@ export type CandidateStatus = { role: string | null; company: string | null; sta
 // open: false once the campaign is closed. company is null when the owner's account is gone.
 export type PublicCampaign = { role: string; company: string | null; candidateText: string; open: boolean };
 
+// POST /v0/campaigns/:id/apply, from the latest invite for that email in the campaign (eval-backend
+// docs/ACCOUNTS.md "Already invited"): alreadyInvited = an open invite exists, its code is re-sent (not within
+// the 2-minute wait: retryAfterSeconds is then set); alreadyUsed = the invite ended, nothing is sent.
+// Neither: a new invite was created and its code is on its way.
+export type ApplyResult = { ok: true; alreadyInvited: boolean; alreadyUsed: boolean; retryAfterSeconds?: number };
+
 // A campaign: one job opening, with its own careers-page link and the rubric dimensions it is scored on.
 // The account that created it is its owner; people it is shared with see it as viewers.
 export type CampaignStatus = 'open' | 'closed';

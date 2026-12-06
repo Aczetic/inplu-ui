@@ -2,7 +2,8 @@
 // (eval-backend docs/ACCOUNTS.md, "Candidate invite emails and the careers-page link"). Public: a candidate on
 // the careers-page link (/start?c=) asks for their invite code by email.
 //
-// 200 { ok: true } (the backend emails the code in the background) · 400 bad email · 404 unknown campaign ·
+// 200 { ok: true, alreadyInvited, alreadyUsed, retryAfterSeconds? } (ApplyResult in src/lib/types.ts: whether the
+// email already has an invite in the campaign; the backend emails the code in the background) · 400 bad email · 404 unknown campaign ·
 // 409 closed campaign · 429 { message, retryAfterSeconds } too many tries (per IP, per email, or the email cap).
 // Only the email goes to the backend, with the admin key and the visitor's IP as X-Client-Ip (callBackend
 // builds its headers from scratch; nothing the browser sent is forwarded).
@@ -24,5 +25,19 @@ export async function POST(request: Request) {
     body: { email: email.toLowerCase() },
     clientIp: clientIp(request),
   });
-  return relayAuthAnswer(upstream);
+  if (!upstream.ok) return relayAuthAnswer(upstream);
+
+  // Only the known fields go back to the browser.
+  const data: unknown = await upstream.json().catch(() => null);
+  const answer = (typeof data === 'object' && data !== null ? data : {}) as Record<string, unknown>;
+  const wait = answer.retryAfterSeconds;
+  return Response.json(
+    {
+      ok: true,
+      alreadyInvited: answer.alreadyInvited === true,
+      alreadyUsed: answer.alreadyUsed === true,
+      ...(typeof wait === 'number' && wait > 0 ? { retryAfterSeconds: wait } : {}),
+    },
+    { headers: { 'Cache-Control': 'no-store' } },
+  );
 }

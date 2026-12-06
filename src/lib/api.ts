@@ -9,6 +9,7 @@ import * as mock from './mock/api';
 import type {
   AccountUpdate,
   ActivityEvent,
+  ApplyResult,
   Campaign,
   CampaignStatus,
   CandidateStatus,
@@ -63,9 +64,9 @@ export const api = {
   // handlers (/api/campaign, /api/apply), which call the backend from the server.
   // GET /v0/campaigns/:id: the role, company and text to show; null for an unknown or malformed id.
   getPublicCampaign: (id: string): Promise<PublicCampaign | null> => source.getPublicCampaign(id),
-  // POST /v0/campaigns/:id/apply: the backend emails the candidate an invite code. Errors carry the status:
-  // 400 bad email, 404 unknown campaign, 409 closed, 429 too many tries.
-  applyToCampaign: (id: string, email: string): Promise<{ ok: true }> => source.applyToCampaign(id, email),
+  // POST /v0/campaigns/:id/apply: the backend emails the candidate an invite code, or says the email already
+  // has one (ApplyResult). Errors carry the status: 400 bad email, 404 unknown campaign, 409 closed, 429 too many tries.
+  applyToCampaign: (id: string, email: string): Promise<ApplyResult> => source.applyToCampaign(id, email),
 
   // Campaigns (eval-backend docs/ACCOUNTS.md): the account's own and those shared with it.
   // GET /admin/campaigns

@@ -1,10 +1,16 @@
 'use client';
 
-// The candidate's invite code and the install steps that use it. The code comes from ?code= in the
-// invite link; if it is missing or doesn't look right, the candidate can paste it here instead.
+// The candidate's invite code and the install steps that use it. The code comes from ?code= in the invite
+// email's link (shown as is; one that doesn't look right can be fixed here). Without a code:
+// - with ?c= (carried from the careers-page link /start?c=): the campaign's email form ("Get my invite code",
+//   apply-form.tsx), since the code only ever comes by email;
+// - without it: a line saying where codes come from.
+// Either way "I have a code" opens the code field, so nobody arriving without a link is stuck. Until a code is
+// known the install command shows the INV-XXXX-XXXX placeholder.
 import { Download, ExternalLink, MessageSquarePlus, Puzzle, Terminal } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useId, useState } from 'react';
+import { ApplyForm, Sent } from '@/components/marketing/apply-form';
 import { CommandBlock } from '@/components/marketing/command-block';
 import { CopyButton } from '@/components/marketing/copy-button';
 import { INVITE_CODE_PLACEHOLDER, normalizeInviteCode } from '@/components/marketing/invite-code';
@@ -17,23 +23,32 @@ import { installCommands, PLUGIN } from '@/lib/brand';
 
 const CLAUDE_CODE_SETUP_URL = 'https://code.claude.com/docs/en/setup';
 
-/** Reads the code from the URL. Must sit inside a Suspense boundary. */
+/** Reads the code and the campaign from the URL. Must sit inside a Suspense boundary. */
 export function StartFlowFromUrl() {
   const params = useSearchParams();
   const raw = params.get('code');
-  // key: a different code in the URL starts the flow fresh.
-  return <StartFlow key={raw ?? ''} urlCode={raw} />;
+  const campaignId = params.get('c')?.trim() || null;
+  // key: a different code or campaign in the URL starts the flow fresh.
+  return <StartFlow key={`${raw ?? ''}|${campaignId ?? ''}`} urlCode={raw} campaignId={campaignId} />;
 }
 
 /** Shown in the static shell before the URL is read. */
 export function StartFlowFallback() {
-  return <StartFlow urlCode={null} pending />;
+  return <StartFlow urlCode={null} campaignId={null} pending />;
 }
 
-function StartFlow({ urlCode, pending = false }: { urlCode: string | null; pending?: boolean }) {
+// The campaign behind ?c=: usable until the apply route says it is unknown (404) or closed (409).
+type CampaignState = 'open' | 'gone' | 'closed';
+
+function StartFlow({ urlCode, campaignId, pending = false }: { urlCode: string | null; campaignId: string | null; pending?: boolean }) {
   const [code, setCode] = useState<string | null>(() => normalizeInviteCode(urlCode));
   const [editing, setEditing] = useState(false);
+  const [haveCode, setHaveCode] = useState(false); // "I have a code" was clicked
+  const [campaign, setCampaign] = useState<CampaignState>('open');
+  const [sent, setSent] = useState<{ email: string; again: boolean } | null>(null);
+  const [lastEmail, setLastEmail] = useState('');
   const [marketplaceCommand, installCommand] = installCommands(code ?? INVITE_CODE_PLACEHOLDER);
+  const askByEmail = Boolean(campaignId) && campaign === 'open';
 
   function accept(next: string) {
     setCode(next);
@@ -66,8 +81,54 @@ function StartFlow({ urlCode, pending = false }: { urlCode: string | null; pendi
                 </button>
               </p>
             </>
-          ) : (
+          ) : urlCode || editing ? (
+            // A code in the link that doesn't look right, or "Use a different code".
             <CodeForm initial={urlCode ?? code ?? ''} onValid={accept} fromUrl={Boolean(urlCode) && !editing} />
+          ) : (
+            <>
+              {askByEmail && campaignId ? (
+                sent ? (
+                  <div className="mt-3">
+                    <Sent email={sent.email} again={sent.again} onDifferent={() => setSent(null)}>
+                      Open the link in that email, or put the code in the install command below.
+                    </Sent>
+                  </div>
+                ) : (
+                  <div className="mt-3">
+                    <ApplyForm
+                      campaignId={campaignId}
+                      initial={lastEmail}
+                      help="Already got your invite code by email? Open the link in that email, or put the code in the install command below."
+                      onSent={(email, again) => {
+                        setLastEmail(email);
+                        setSent({ email, again });
+                      }}
+                      onGone={() => setCampaign('gone')}
+                      onClosed={() => setCampaign('closed')}
+                    />
+                  </div>
+                )
+              ) : (
+                <p className="mt-2 text-[15px] text-pretty text-muted-foreground">
+                  {campaign === 'closed'
+                    ? 'This opening isn’t taking new candidates, so we can’t send a new code from here.'
+                    : campaign === 'gone'
+                      ? 'The link you came from doesn’t work, so we can’t send a code from here. Check with the company that shared it.'
+                      : 'Invite codes come by email, from the company that invited you or when you ask for one on the link from its careers page.'}
+                </p>
+              )}
+              {haveCode ? (
+                <CodeForm initial="" onValid={accept} fromUrl={false} />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setHaveCode(true)}
+                  className="mt-3 text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                >
+                  I have a code
+                </button>
+              )}
+            </>
           )}
         </section>
       </Reveal>
@@ -101,7 +162,9 @@ function StartFlow({ urlCode, pending = false }: { urlCode: string | null; pendi
           <Step n={3} icon={Puzzle} title="Install it with your code">
             <p>
               In a terminal, go to the folder that contains inplu-plugin and run these two commands.{' '}
-              {code ? 'Your invite code is already in the second one.' : 'Add your invite code above and it will be filled in here.'}
+              {code
+                ? 'Your invite code is already in the second one.'
+                : `Your code goes where it says ${INVITE_CODE_PLACEHOLDER}. The link in your invite email fills it in for you.`}
             </p>
             <CommandBlock command={marketplaceCommand} className="mt-3" />
             <CommandBlock command={installCommand} className="mt-2" />

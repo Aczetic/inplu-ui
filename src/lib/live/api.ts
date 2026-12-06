@@ -19,6 +19,7 @@ import { resendWaitText } from '../wording';
 import type {
   AccountUpdate,
   ActivityEvent,
+  ApplyResult,
   Campaign,
   CampaignStatus,
   CandidateState,
@@ -312,15 +313,23 @@ export async function getPublicCampaign(id: string): Promise<PublicCampaign | nu
 
 // POST /api/apply { campaignId, email } (our route handler -> POST /v0/campaigns/:id/apply). The page words
 // each status itself (src/components/marketing/campaign-start.tsx).
-export async function applyToCampaign(id: string, email: string): Promise<{ ok: true }> {
+export async function applyToCampaign(id: string, email: string): Promise<ApplyResult> {
   const res = await fetch('/api/apply', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ campaignId: id, email: email.trim() }),
     cache: 'no-store',
   });
-  if (res.ok) return { ok: true };
   const data = await res.json().catch(() => null);
+  if (res.ok) {
+    const wait = data?.retryAfterSeconds;
+    return {
+      ok: true,
+      alreadyInvited: data?.alreadyInvited === true,
+      alreadyUsed: data?.alreadyUsed === true,
+      ...(typeof wait === 'number' && wait > 0 ? { retryAfterSeconds: wait } : {}),
+    };
+  }
   throw new ApiError(res.status, typeof data?.message === 'string' ? data.message : 'Something went wrong. Try again.');
 }
 

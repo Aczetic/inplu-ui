@@ -1,5 +1,5 @@
 // "Which coding agent do you use?": one card per tool in PLATFORMS (src/lib/brand.ts). Tools with a guide
-// link to it (carrying ?code= along, see CodeLink); the others show as coming soon. Used by /start, both
+// link to it (carrying ?code=, or else ?c=, along: see CodeLink); the others show as coming soon. Used by /start, both
 // on its own and after a candidate asks for their code on a campaign's careers-page link.
 import { ArrowRight } from 'lucide-react';
 import { CodeLink } from '@/components/marketing/code-link';
