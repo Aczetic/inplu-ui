@@ -4,15 +4,49 @@ import Lenis from 'lenis';
 
 let lenis: Lenis | null = null;
 
+// A slow zone: while `el` spans the middle of the window (its top above the middle, its bottom below),
+// each wheel or trackpad movement counts for `factor` of its size. Nothing is held or capped, so scrolling
+// stays smooth, just slower there. See slowScrollWhileCentred().
+let slowZone: { el: HTMLElement; factor: number } | null = null;
+
 // Starts smooth scrolling and returns a function that stops it. In-page links (#how-it-works) scroll
 // smoothly too, leaving room for the 56 px sticky header.
 // lerp: how quickly the page catches up with a swipe (lower = smoother). wheelMultiplier: how far one
 // wheel or trackpad swipe travels (below 1 = a little less than the browser would).
 export function startSmoothScroll(): () => void {
-  lenis = new Lenis({ autoRaf: true, anchors: { offset: -64 }, lerp: 0.07, wheelMultiplier: 0.8 });
+  lenis = new Lenis({
+    autoRaf: true,
+    anchors: { offset: -64 },
+    lerp: 0.07,
+    wheelMultiplier: 0.8,
+    // Lenis reads every wheel or touch movement here before adding it to the scroll target.
+    virtualScroll: (data) => {
+      const factor = slowZoneFactor();
+      if (factor !== 1) {
+        data.deltaX *= factor;
+        data.deltaY *= factor;
+      }
+      return true;
+    },
+  });
   return () => {
     lenis?.destroy();
     lenis = null;
+  };
+}
+
+function slowZoneFactor() {
+  if (!slowZone) return 1;
+  const { top, bottom } = slowZone.el.getBoundingClientRect();
+  const middle = window.innerHeight / 2;
+  return top <= middle && bottom >= middle ? slowZone.factor : 1;
+}
+
+// Slows scrolling to `factor` while `el` spans the middle of the window; returns a function that undoes it.
+export function slowScrollWhileCentred(el: HTMLElement, factor: number): () => void {
+  slowZone = { el, factor };
+  return () => {
+    if (slowZone?.el === el) slowZone = null;
   };
 }
 

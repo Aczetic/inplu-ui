@@ -12,7 +12,7 @@ import { AnimatePresence, motion, useInView, useReducedMotion } from 'motion/rea
 import { Check, MousePointer2 } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ScoreBar } from '@/components/marketing/score-bar';
-import { scrollToCenter } from '@/components/marketing/smooth-scroll';
+import { scrollToCenter, slowScrollWhileCentred } from '@/components/marketing/smooth-scroll';
 import { StatusBadge } from '@/components/marketing/status-badge';
 import { dimension, overallScore, type DimensionId } from '@/lib/rubric';
 import { scoreColor } from '@/lib/score-color';
@@ -22,6 +22,9 @@ const STEP_MS = 6000;
 // A scene plays for at least this long before the next one replaces it. Scrolling quickly past several
 // steps jumps straight to the one you stop on instead of rushing through the ones in between.
 const MIN_SCENE_MS = 900;
+// Desktop: scrolling is this much of normal speed while the steps span the middle of the window, so each
+// step gets a little more time on screen. It returns to normal once the steps' bottom passes the middle.
+const SLOW_SCROLL = 0.55;
 const DESKTOP = '(min-width: 1024px)';
 
 // True on desktop widths (the scroll-driven layout). The server render assumes phones.
@@ -111,6 +114,12 @@ export function HowItWorksSteps() {
     );
     steps.current.forEach((el) => el && observer.observe(el));
     return () => observer.disconnect();
+  }, [desktop]);
+
+  // The slow zone follows the steps block (`ref`): from its top reaching the middle to its bottom leaving it.
+  useEffect(() => {
+    if (!desktop || !ref.current) return;
+    return slowScrollWhileCentred(ref.current, SLOW_SCROLL);
   }, [desktop]);
 
   function entered() {
