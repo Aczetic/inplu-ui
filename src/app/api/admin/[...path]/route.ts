@@ -30,6 +30,7 @@ const ALLOWED: Record<Method, RegExp[]> = {
     /^campaigns$/, // the account's campaigns
     new RegExp(`^campaigns/${ID}$`), // one campaign
     new RegExp(`^campaigns/${UUID}/dimensions$`), // its rubric, in order (any member)
+    /^rubric$/, // the account's rubric library: built-ins, then its own dimensions
   ],
   POST: [
     /^invites$/, // create an invite
@@ -41,19 +42,22 @@ const ALLOWED: Record<Method, RegExp[]> = {
     new RegExp(`^campaigns/${ID}/status$`), // open or close (owner or admin)
     new RegExp(`^campaigns/${ID}/share$`), // email a share link (owner or admin)
     /^shares\/accept$/, // accept a share link's token
-    new RegExp(`^campaigns/${UUID}/dimensions$`), // add a custom dimension (owner or admin)
+    new RegExp(`^campaigns/${UUID}/dimensions$`), // add a dimension from the library (owner or admin)
+    /^rubric\/dimensions$/, // add a dimension to the account's library
     /^rubric\/enhance$/, // the AI helper rewrites a draft dimension (any account; 20 an hour)
     new RegExp(`^campaigns/${UUID}/ai-filter$`), // "Ask AI": the campaign's candidates matching a request (any member)
   ],
   PATCH: [
     /^me$/, // the account's settings
     new RegExp(`^campaigns/${ID}$`), // end date and candidate limit (owner or admin)
-    new RegExp(`^campaigns/${UUID}/dimensions/${UUID}$`), // a dimension's weight, or a custom one's text (owner or admin)
+    new RegExp(`^campaigns/${UUID}/dimensions/${UUID}$`), // a dimension's weight (owner or admin)
+    new RegExp(`^rubric/dimensions/${UUID}$`), // edit one of the account's own library dimensions
   ],
   DELETE: [
     new RegExp(`^invites/${UUID}$`), // delete a candidate for good (the campaign's owner or an admin)
     new RegExp(`^campaigns/${UUID}$`), // delete a campaign and everything in it (its owner or an admin)
     new RegExp(`^campaigns/${UUID}/dimensions/${UUID}$`), // remove a dimension from its rubric (owner or admin; at least 3 stay)
+    new RegExp(`^rubric/dimensions/${UUID}$`), // delete one of the account's own library dimensions (campaigns keep their copy)
   ],
 };
 

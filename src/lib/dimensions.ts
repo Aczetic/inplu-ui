@@ -1,16 +1,17 @@
-// A campaign's own rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3" and its clarifications): the rules for
-// its dimensions, as the backend applies them (400 otherwise). Both data sources check a change here first, and the
-// campaign page's forms show the same sentences, so a refusal reads as a sentence, not the backend's 400.
+// The rubric's rules (eval-backend docs/ACCOUNTS.md "Round 2, phase 3", its clarifications, and "Rubric library per
+// account"), as the backend applies them (400 otherwise). Both data sources check a change here first, and the forms
+// show the same sentences, so a refusal reads as a sentence, not the backend's 400.
 //
+// The account's library (the Rubric page) holds the dimensions' text; campaigns copy what they pick, with a weight.
 //   name      1–60 characters after trimming; no line breaks, < or >
 //   measures  how to measure it, 10–1000 characters after trimming; no < or > (line breaks are fine)
 //   anchors   optional; when given, all three of 1, 3 and 5, each 1–300 characters; no < or >
-//   weight    0.5 to 3 in steps of 0.5
-//   count     3 to 20 dimensions per campaign (409 past either end)
-// Built-in dimensions keep the shared rubric's text: only their weight can change.
+//   library   at most 50 of the account's own dimensions; the ten built-ins are always there and can't change
+//   weight    a campaign's, 0.5 to 3 in steps of 0.5; new picks start at the default (built-ins: the rubric's, own: 1)
+//   count     3 to 20 dimensions per campaign, no key twice (409 past either end on the campaign page)
 
 import { MIN_CAMPAIGN_DIMENSIONS } from './rubric';
-import type { DimensionAnchors, DimensionUpdate, NewDimension } from './types';
+import type { DimensionAnchors, DimensionPick, LibraryDimensionUpdate, NewLibraryDimension } from './types';
 
 export { MIN_CAMPAIGN_DIMENSIONS };
 export const MAX_CAMPAIGN_DIMENSIONS = 20;
@@ -18,9 +19,10 @@ export const DIMENSION_NAME_MAX = 60;
 export const MEASURES_MIN = 10;
 export const MEASURES_MAX = 1000;
 export const ANCHOR_MAX = 300;
-// The weight choices: 0.5 to 3 in steps of 0.5. New dimensions start at 1, like most built-ins.
+export const MAX_LIBRARY_DIMENSIONS = 50;
+// The weight choices: 0.5 to 3 in steps of 0.5. The account's own dimensions start at 1 in a campaign, like most built-ins.
 export const WEIGHTS = [0.5, 1, 1.5, 2, 2.5, 3] as const;
-export const DEFAULT_WEIGHT = 1;
+export const DEFAULT_WEIGHT = 1; // the default weight of every one of the account's own dimensions (the backend sends it as defaultWeight)
 // The AI helper (POST /admin/rubric/enhance) takes a looser draft: up to 100 / 2000 characters, one of them filled.
 export const ENHANCE_NAME_MAX = 100;
 export const ENHANCE_MEASURES_MAX = 2000;
@@ -29,7 +31,7 @@ export const ENHANCE_MEASURES_MAX = 2000;
 export const LEVELS = [1, 3, 5] as const;
 export const LEVEL_LABEL: Record<(typeof LEVELS)[number], string> = { 1: 'Weak', 3: 'Typical', 5: 'Strong' };
 
-export type DimensionField = 'name' | 'measures' | 'anchors' | 'weight';
+export type DimensionField = 'name' | 'measures' | 'anchors';
 export type DimensionProblem = { field: DimensionField; message: string };
 
 const ANGLES = /[<>]/;
@@ -39,8 +41,8 @@ export function checkWeight(weight: unknown): string | null {
   return null;
 }
 
-// The first problem with the fields that are present (undefined: not being changed), or null.
-export function checkDimension(input: DimensionUpdate): DimensionProblem | null {
+// The first problem with the text fields that are present (undefined: not being changed), or null.
+export function checkDimension(input: LibraryDimensionUpdate): DimensionProblem | null {
   if (input.name !== undefined) {
     const name = input.name.trim();
     if (!name) return { field: 'name', message: 'Enter a title.' };
@@ -61,21 +63,29 @@ export function checkDimension(input: DimensionUpdate): DimensionProblem | null 
       if (ANGLES.test(text)) return { field: 'anchors', message: 'The levels can’t contain < or >.' };
     }
   }
-  if (input.weight !== undefined) {
-    const problem = checkWeight(input.weight);
-    if (problem) return { field: 'weight', message: problem };
+  return null;
+}
+
+// A new library dimension needs a name and a description; the levels are optional.
+export function checkNewDimension(input: Partial<NewLibraryDimension>): DimensionProblem | null {
+  return checkDimension({ name: input.name ?? '', measures: input.measures ?? '', anchors: input.anchors ?? null });
+}
+
+// A new campaign's picks: 3 to 20, no key twice, each with a weight from the choices.
+export function checkPicks(picks: DimensionPick[]): string | null {
+  if (picks.length < MIN_CAMPAIGN_DIMENSIONS) return `Pick at least ${MIN_CAMPAIGN_DIMENSIONS} dimensions.`;
+  if (picks.length > MAX_CAMPAIGN_DIMENSIONS) return `Pick at most ${MAX_CAMPAIGN_DIMENSIONS} dimensions.`;
+  if (new Set(picks.map((p) => p.key)).size !== picks.length) return 'Each dimension can be picked once.';
+  for (const p of picks) {
+    const problem = checkWeight(p.weight);
+    if (problem) return problem;
   }
   return null;
 }
 
-// A new dimension needs a name, a description and a weight.
-export function checkNewDimension(input: Partial<NewDimension>): DimensionProblem | null {
-  return checkDimension({ name: input.name ?? '', measures: input.measures ?? '', anchors: input.anchors ?? null, weight: input.weight ?? NaN });
-}
-
 // The text as the backend stores it: trimmed.
-export function cleanDimension<T extends DimensionUpdate>(input: T): T {
-  const out: DimensionUpdate = { ...input };
+export function cleanDimension<T extends LibraryDimensionUpdate>(input: T): T {
+  const out: LibraryDimensionUpdate = { ...input };
   if (out.name !== undefined) out.name = out.name.trim();
   if (out.measures !== undefined) out.measures = out.measures.trim();
   if (out.anchors) out.anchors = { 1: out.anchors[1].trim(), 3: out.anchors[3].trim(), 5: out.anchors[5].trim() };
@@ -86,15 +96,15 @@ export function cleanDimension<T extends DimensionUpdate>(input: T): T {
 // The add and edit form's draft: plain strings, anchors always present (empty when not described).
 // ---------------------------------------------------------------------------------------------
 
-export type DimensionDraft = { name: string; measures: string; anchors: DimensionAnchors; weight: number };
+export type DimensionDraft = { name: string; measures: string; anchors: DimensionAnchors };
 
 export const EMPTY_ANCHORS: DimensionAnchors = { 1: '', 3: '', 5: '' };
-export const EMPTY_DRAFT: DimensionDraft = { name: '', measures: '', anchors: EMPTY_ANCHORS, weight: DEFAULT_WEIGHT };
+export const EMPTY_DRAFT: DimensionDraft = { name: '', measures: '', anchors: EMPTY_ANCHORS };
 
 // The draft as a dimension to send, or the first problem. Three empty levels mean "no anchors" (null).
-export function readDraft(draft: DimensionDraft): { dimension: NewDimension } | { problem: DimensionProblem } {
+export function readDraft(draft: DimensionDraft): { dimension: NewLibraryDimension } | { problem: DimensionProblem } {
   const anchorsGiven = LEVELS.some((level) => draft.anchors[level].trim());
-  const dimension = cleanDimension({ name: draft.name, measures: draft.measures, anchors: anchorsGiven ? draft.anchors : null, weight: draft.weight });
+  const dimension = cleanDimension({ name: draft.name, measures: draft.measures, anchors: anchorsGiven ? draft.anchors : null });
   const problem = checkNewDimension(dimension);
   return problem ? { problem } : { dimension };
 }

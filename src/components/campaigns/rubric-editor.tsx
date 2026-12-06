@@ -1,38 +1,37 @@
 'use client';
 
-// The campaign page's rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3"): the campaign's own dimensions in
-// order (GET /admin/campaigns/:id/dimensions), each with what it measures, its 1/3/5 descriptions and its weight.
-// Owners and admins change it (src/lib/account.ts canAdminCampaign); editors and viewers read it:
-// - weight: 0.5–3, saved as soon as it is chosen (PATCH; the toast comes after the backend answers);
+// The campaign page's rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3" and "Rubric library per account"): the
+// campaign's own dimensions in order (GET /admin/campaigns/:id/dimensions), each with what it measures, its 1/3/5
+// descriptions and its weight. Owners and admins change it (src/lib/account.ts canAdminCampaign); editors and viewers
+// read it:
+// - weight: 0.5–3, saved as soon as it is chosen (PATCH { weight }; the toast comes after the backend answers);
 // - Remove: after a confirmation; never below 3 dimensions (the backend's 409 message is shown if it refuses);
-// - Edit: the text of the campaign's own (custom) dimensions; built-ins keep the shared rubric's text;
-// - Add dimension: dimension-form.tsx, with the AI helper.
+// - Add from library: the account's library dimensions the campaign doesn't have yet (POST { key, weight });
+//   at most 20. The text of dimensions is written and edited on the Rubric page only; the campaign keeps a copy.
 // Rules: src/lib/dimensions.ts. Every report keeps the rubric it was scored with, so changing it is allowed at
 // any time; only reports written afterwards use the change.
-import { AlertTriangle, ChevronDown, Info, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Info, Loader2, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { AnchorCards } from '@/components/dashboard/anchor-cards';
+import { AnchorsToggle } from '@/components/dashboard/anchor-cards';
 import { Panel } from '@/components/dashboard/page-header';
 import { invalidate, useDimensions } from '@/components/dashboard/use-data';
 import { canAdminCampaign } from '@/lib/account';
 import { api } from '@/lib/api';
-import { MAX_CAMPAIGN_DIMENSIONS, MIN_CAMPAIGN_DIMENSIONS, WEIGHTS, weightShare } from '@/lib/dimensions';
+import { MAX_CAMPAIGN_DIMENSIONS, MIN_CAMPAIGN_DIMENSIONS, weightShare } from '@/lib/dimensions';
 import { plural } from '@/lib/stage';
 import type { Campaign, CampaignDimension } from '@/lib/types';
-import { DimensionForm } from './dimension-form';
+import { AddFromLibraryDialog } from './add-from-library';
+import { WeightSelect } from './weight-select';
 
 export function RubricEditor({ campaign }: { campaign: Pick<Campaign, 'id' | 'access'> }) {
   const { dimensions, setDimensions, loading, error, reload } = useDimensions(campaign.id);
   const canChange = canAdminCampaign(campaign.access);
   const [adding, setAdding] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
   const [removing, setRemoving] = useState<CampaignDimension | null>(null);
 
   const total = dimensions.reduce((sum, d) => sum + d.weight, 0);
@@ -56,7 +55,7 @@ export function RubricEditor({ campaign }: { campaign: Pick<Campaign, 'id' | 'ac
         <span className="flex items-center gap-3 text-xs text-muted-foreground">
           {!loading && !error && <span className="tabular-nums">{plural(dimensions.length, 'dimension')}</span>}
           <Link href="/dashboard/rubric" className="hover:text-foreground">
-            About the built-in ones
+            Rubric library
           </Link>
         </span>
       }
@@ -68,7 +67,7 @@ export function RubricEditor({ campaign }: { campaign: Pick<Campaign, 'id' | 'ac
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
           <Info className="mt-px size-3.5 shrink-0" aria-hidden />
           Reports already written keep the rubric they were scored with.
-          {!canChange && ' Only the campaign’s owner or an admin can change it.'}
+          {canChange ? ' Dimensions are written and edited on the Rubric page; this campaign keeps its own copy.' : ' Only the campaign’s owner or an admin can change it.'}
         </p>
       </div>
 
@@ -88,67 +87,47 @@ export function RubricEditor({ campaign }: { campaign: Pick<Campaign, 'id' | 'ac
         </div>
       ) : (
         <ol className="divide-y border-t">
-          {dimensions.map((d) =>
-            editingId === d.id ? (
-              <li key={d.id} className="bg-muted/10 p-4">
-                <p className="mb-3 text-sm font-medium">Edit “{d.name}”</p>
-                <DimensionForm
-                  campaignId={campaign.id}
-                  editing={d}
-                  onSaved={(saved) => {
-                    replace(saved);
-                    setEditingId(null);
-                  }}
-                  onCancel={() => setEditingId(null)}
-                />
-              </li>
-            ) : (
-              <DimensionRow
-                key={d.id}
-                campaignId={campaign.id}
-                dimension={d}
-                total={total}
-                canChange={canChange}
-                atMin={atMin}
-                onSaved={replace}
-                onEdit={() => setEditingId(d.id)}
-                onRemove={() => setRemoving(d)}
-              />
-            ),
-          )}
+          {dimensions.map((d) => (
+            <DimensionRow
+              key={d.id}
+              campaignId={campaign.id}
+              dimension={d}
+              total={total}
+              canChange={canChange}
+              atMin={atMin}
+              onSaved={replace}
+              onRemove={() => setRemoving(d)}
+            />
+          ))}
         </ol>
       )}
 
       {canChange && !loading && !(error && dimensions.length === 0) && (
         <div className="space-y-2 border-t p-4">
-          {adding ? (
-            <>
-              <h3 className="text-sm font-medium">Add a dimension</h3>
-              <DimensionForm
-                campaignId={campaign.id}
-                onSaved={(saved) => {
-                  replace(saved);
-                  setAdding(false);
-                }}
-                onCancel={() => setAdding(false)}
-              />
-            </>
-          ) : (
-            <div className="flex flex-wrap items-center gap-3">
-              <Button size="sm" variant="outline" onClick={() => setAdding(true)} disabled={atMax}>
-                <Plus aria-hidden />
-                Add dimension
-              </Button>
-              <p className="text-xs text-muted-foreground">
-                {atMax
-                  ? `A campaign can have at most ${MAX_CAMPAIGN_DIMENSIONS} dimensions. Remove one to add another.`
-                  : atMin
-                    ? `A campaign needs at least ${MIN_CAMPAIGN_DIMENSIONS} dimensions, so none can be removed until you add one.`
-                    : `Score something the built-in rubric doesn't cover. Up to ${MAX_CAMPAIGN_DIMENSIONS} dimensions.`}
-              </p>
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button size="sm" variant="outline" onClick={() => setAdding(true)} disabled={atMax}>
+              <Plus aria-hidden />
+              Add from library
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              {atMax
+                ? `A campaign can have at most ${MAX_CAMPAIGN_DIMENSIONS} dimensions. Remove one to add another.`
+                : atMin
+                  ? `A campaign needs at least ${MIN_CAMPAIGN_DIMENSIONS} dimensions, so none can be removed until you add one.`
+                  : `Add a built-in dimension or one of your own. Up to ${MAX_CAMPAIGN_DIMENSIONS} dimensions.`}
+            </p>
+          </div>
         </div>
+      )}
+
+      {canChange && (
+        <AddFromLibraryDialog
+          open={adding}
+          onOpenChange={setAdding}
+          campaignId={campaign.id}
+          have={dimensions}
+          onAdded={replace}
+        />
       )}
 
       <RemoveDialog
@@ -173,7 +152,6 @@ function DimensionRow({
   canChange,
   atMin,
   onSaved,
-  onEdit,
   onRemove,
 }: {
   campaignId: string;
@@ -182,10 +160,8 @@ function DimensionRow({
   canChange: boolean;
   atMin: boolean;
   onSaved: (saved: CampaignDimension) => void;
-  onEdit: () => void;
   onRemove: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [pendingWeight, setPendingWeight] = useState<number | null>(null); // chosen, waiting for the backend
 
   async function saveWeight(weight: number) {
@@ -202,7 +178,6 @@ function DimensionRow({
     }
   }
 
-  const anchorsId = `anchors-${d.id}`;
   const shown = pendingWeight ?? d.weight;
 
   return (
@@ -218,21 +193,10 @@ function DimensionRow({
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {canChange ? (
             <div className="flex items-center gap-1.5">
-              <span className="text-xs text-muted-foreground" id={`weight-label-${d.id}`}>
+              <span className="text-xs text-muted-foreground" aria-hidden>
                 Weight
               </span>
-              <Select value={String(shown)} onValueChange={(v) => saveWeight(Number(v))} disabled={pendingWeight !== null}>
-                <SelectTrigger size="sm" className="w-[4.5rem] tabular-nums" aria-label={`Weight of ${d.name}`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {WEIGHTS.map((w) => (
-                    <SelectItem key={w} value={String(w)}>
-                      {w}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <WeightSelect value={shown} onChange={saveWeight} label={`Weight of ${d.name}`} disabled={pendingWeight !== null} />
               {pendingWeight !== null && <Loader2 className="size-3.5 animate-spin text-muted-foreground" aria-label="Saving the weight" />}
             </div>
           ) : (
@@ -242,48 +206,21 @@ function DimensionRow({
             {weightShare(shown, total - d.weight + shown)}%<span className="sr-only"> of the overall score</span>
           </span>
           {canChange && (
-            // A fixed width on wide screens, so the weights line up whether or not a row has Edit.
-            <span className="flex items-center gap-1 sm:w-36 sm:justify-end">
-              {!d.builtin && (
-                <Button size="xs" variant="ghost" onClick={onEdit} aria-label={`Edit ${d.name}`}>
-                  <Pencil aria-hidden />
-                  Edit
-                </Button>
-              )}
-              <Button
+            <Button
                 size="xs"
                 variant="ghost"
                 onClick={onRemove}
                 disabled={atMin}
                 title={atMin ? `A campaign needs at least ${MIN_CAMPAIGN_DIMENSIONS} dimensions` : undefined}
-                aria-label={`Remove ${d.name}`}
-              >
-                <Trash2 aria-hidden />
-                Remove
-              </Button>
-            </span>
+              aria-label={`Remove ${d.name}`}
+            >
+              <Trash2 aria-hidden />
+              Remove
+            </Button>
           )}
         </div>
       </div>
-      {d.anchors ? (
-        <>
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            aria-expanded={open}
-            aria-controls={anchorsId}
-            className="inline-flex items-center gap-1 rounded-sm text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} aria-hidden />
-            {open ? 'Hide' : 'Show'} what 1, 3 and 5 look like
-          </button>
-          <div id={anchorsId} hidden={!open}>
-            {open && <AnchorCards anchors={d.anchors} className="pt-1" />}
-          </div>
-        </>
-      ) : (
-        <p className="text-xs text-muted-foreground">No descriptions of 1, 3 and 5: the evaluation uses a general 1 to 5 scale.</p>
-      )}
+      <AnchorsToggle anchors={d.anchors} />
     </li>
   );
 }
@@ -333,7 +270,10 @@ function RemoveDialog({
           <DialogTitle>Remove “{dimension?.name}”?</DialogTitle>
           <DialogDescription>
             New reports in this campaign won&apos;t score it. Reports already written keep the rubric they were scored with.
-            {dimension?.builtin && ' A built-in dimension can’t be added back to this campaign afterwards.'}
+            {dimension &&
+              (dimension.builtin
+                ? ' You can add it back from your library later.'
+                : ' Adding it back later copies the text in your library then, if it’s still there.')}
           </DialogDescription>
         </DialogHeader>
         {problem && (

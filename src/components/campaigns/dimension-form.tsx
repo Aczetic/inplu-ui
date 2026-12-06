@@ -1,8 +1,9 @@
 'use client';
 
-// Add a custom dimension to a campaign's rubric, or edit one (eval-backend docs/ACCOUNTS.md "Round 2, phase 3"):
-// a title, how to measure it, optional descriptions of 1, 3 and 5, and (when adding) a weight. Rules:
-// src/lib/dimensions.ts, checked before anything is sent.
+// Add a dimension to the account's rubric library, or edit one of its own (eval-backend docs/ACCOUNTS.md "Rubric
+// library per account"; used by the Rubric page, src/components/dashboard/rubric-view.tsx): a title, how to measure
+// it and optional descriptions of 1, 3 and 5. No weight: weights belong to a campaign (picked dimensions of the
+// account's own start at 1). Rules: src/lib/dimensions.ts, checked before anything is sent.
 //
 // "Enhance with AI" sends the current title and description to POST /admin/rubric/enhance and shows the answer
 // next to the form. "Use suggestion" copies it into the fields (still editable); "Keep mine" puts it away. Nothing
@@ -15,7 +16,6 @@ import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { AnchorCards } from '@/components/dashboard/anchor-cards';
 import { api } from '@/lib/api';
@@ -27,7 +27,6 @@ import {
   LEVELS,
   MEASURES_MAX,
   MEASURES_MIN,
-  WEIGHTS,
   checkEnhanceDraft,
   readDraft,
   type DimensionDraft,
@@ -35,19 +34,17 @@ import {
   type DimensionProblem,
 } from '@/lib/dimensions';
 import { LIVE_DATA } from '@/lib/live/mode';
-import type { CampaignDimension, DimensionUpdate, EnhancedDimension } from '@/lib/types';
+import type { EnhancedDimension, LibraryDimension, LibraryDimensionUpdate } from '@/lib/types';
 
-const draftFrom = (d: CampaignDimension): DimensionDraft => ({ name: d.name, measures: d.measures, anchors: d.anchors ?? EMPTY_ANCHORS, weight: d.weight });
+const draftFrom = (d: LibraryDimension): DimensionDraft => ({ name: d.name, measures: d.measures, anchors: d.anchors ?? EMPTY_ANCHORS });
 
 export function DimensionForm({
-  campaignId,
   editing,
   onSaved,
   onCancel,
 }: {
-  campaignId: string;
-  editing?: CampaignDimension; // a custom dimension to edit; adding a new one without it
-  onSaved: (saved: CampaignDimension) => void;
+  editing?: LibraryDimension & { id: string }; // one of the account's own to edit; adding a new one without it
+  onSaved: (saved: LibraryDimension) => void;
   onCancel: () => void;
 }) {
   const [draft, setDraft] = useState<DimensionDraft>(() => (editing ? draftFrom(editing) : EMPTY_DRAFT));
@@ -111,8 +108,8 @@ export function DimensionForm({
     setSaving(true);
     try {
       if (editing) {
-        // Only what changed; the weight is changed on the dimension's row, not here.
-        const update: DimensionUpdate = {};
+        // Only what changed.
+        const update: LibraryDimensionUpdate = {};
         if (dimension.name !== editing.name) update.name = dimension.name;
         if (dimension.measures !== editing.measures) update.measures = dimension.measures;
         if (JSON.stringify(dimension.anchors) !== JSON.stringify(editing.anchors)) update.anchors = dimension.anchors;
@@ -120,12 +117,12 @@ export function DimensionForm({
           onCancel();
           return;
         }
-        const saved = await api.updateDimension(campaignId, editing.id, update);
-        toast.success('Dimension saved', { description: `New reports score “${saved.name}” as you wrote it.` });
+        const saved = await api.updateLibraryDimension(editing.id, update);
+        toast.success('Dimension saved', { description: `Campaigns that pick “${saved.name}” from now on get this text.` });
         onSaved(saved);
       } else {
-        const saved = await api.addDimension(campaignId, dimension);
-        toast.success('Dimension added', { description: `New reports in this campaign score “${saved.name}”.` });
+        const saved = await api.addLibraryDimension(dimension);
+        toast.success('Dimension added', { description: `New campaigns can pick “${saved.name}”, and you can add it to existing ones from their page.` });
         onSaved(saved);
       }
     } catch (err) {
@@ -137,7 +134,7 @@ export function DimensionForm({
   const busy = saving || asking;
 
   return (
-    <form onSubmit={save} noValidate className="space-y-4" aria-label={editing ? `Edit ${editing.name}` : 'Add a dimension'}>
+    <form onSubmit={save} noValidate className="space-y-4" aria-label={editing ? `Edit ${editing.name}` : 'Add a dimension to your library'}>
       <div className={cn('grid gap-4', suggestion && 'lg:grid-cols-2 lg:items-start')}>
         {/* Phones: the fields, then the suggestion right under the AI button, then the levels (display: contents and
             order). Wide screens: the fields on the left, the suggestion beside them. */}
@@ -227,27 +224,6 @@ export function DimensionForm({
 
         {suggestion && <Suggestion suggestion={suggestion.answer} asked={suggestion.asked} onUse={applySuggestion} onKeep={() => setSuggestion(null)} />}
       </div>
-
-      {!editing && (
-        <div className="space-y-1.5">
-          <Label htmlFor={`${idPrefix}-weight`}>Weight</Label>
-          <div className="flex flex-wrap items-center gap-2">
-            <Select value={String(draft.weight)} onValueChange={(v) => change({ weight: Number(v) })} disabled={saving}>
-              <SelectTrigger id={`${idPrefix}-weight`} className="w-24" aria-invalid={invalid('weight') || undefined}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {WEIGHTS.map((w) => (
-                  <SelectItem key={w} value={String(w)}>
-                    {w}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">How much it counts in the overall score: 2 counts twice as much as 1.</p>
-          </div>
-        </div>
-      )}
 
       {problem && (
         <p role="alert" className="text-sm text-danger">

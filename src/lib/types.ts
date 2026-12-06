@@ -212,15 +212,19 @@ export type Campaign = {
   full: boolean; // its candidates (invites except revoked) reach maxCandidates; false without a limit
 };
 
-// POST /admin/campaigns. expiresAt (a future ISO date-time) and maxCandidates (1–100000) are optional; null: none.
-export type NewCampaign = Pick<Campaign, 'name' | 'role' | 'candidateText' | 'dimensions'> & Partial<Pick<Campaign, 'expiresAt' | 'maxCandidates'>>;
+// POST /admin/campaigns. dimensions: what the campaign scores, picked from the creator's rubric library (3 to 20, no
+// duplicates, in the order sent), each with its weight (rules: src/lib/dimensions.ts). expiresAt (a future ISO
+// date-time) and maxCandidates (1–100000) are optional; null: none.
+export type DimensionPick = { key: string; weight: number };
+export type NewCampaign = Pick<Campaign, 'name' | 'role' | 'candidateText'> & { dimensions: DimensionPick[] } & Partial<Pick<Campaign, 'expiresAt' | 'maxCandidates'>>;
 
 // PATCH /admin/campaigns/:id (owner or admin): fields left out keep their value, null clears.
 export type CampaignLimitsUpdate = Partial<Pick<Campaign, 'expiresAt' | 'maxCandidates'>>;
 
-// One dimension of a campaign's own rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3"; rules:
-// src/lib/dimensions.ts). Creating a campaign copies the chosen built-ins; owners and admins then change weights,
-// remove dimensions and add their own. builtin: the key is a src/lib/rubric.ts id and only `weight` can change.
+// One dimension of a campaign's own rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3" and "Rubric library per
+// account"; rules: src/lib/dimensions.ts). Creating a campaign copies the picked library dimensions with their weights;
+// owners and admins then change weights, remove dimensions and add more from the library. The text is a copy: editing
+// the library later doesn't change it. builtin: the key is a src/lib/rubric.ts id.
 export type DimensionAnchors = { 1: string; 3: string; 5: string };
 export type CampaignDimension = {
   id: string;
@@ -235,11 +239,28 @@ export type CampaignDimension = {
   updatedAt: string;
 };
 
-// POST /admin/campaigns/:id/dimensions: a custom dimension, added at the end.
-export type NewDimension = { name: string; measures: string; anchors: DimensionAnchors | null; weight: number };
-// PATCH /admin/campaigns/:id/dimensions/:dimId: fields left out keep their value; anchors: null clears them.
-// Built-ins: weight only.
-export type DimensionUpdate = Partial<NewDimension>;
+// POST /admin/campaigns/:id/dimensions: a dimension from the caller's library, added at the end. weight left out:
+// the dimension's default weight. 409 when the campaign already has that key or 20 dimensions.
+export type DimensionFromLibrary = { key: string; weight?: number };
+// PATCH /admin/campaigns/:id/dimensions/:dimId: only the weight (text is edited in the library).
+export type DimensionWeightUpdate = { weight: number };
+
+// The account's rubric library (GET /admin/rubric): the ten built-ins (text fixed, no id) first in rubric order,
+// then the account's own dimensions oldest first (id: the row id). The library holds no weights: defaultWeight is
+// what a campaign starts a dimension at (the rubric's weight for built-ins, 1 for the account's own).
+export type LibraryDimension = {
+  key: string; // a built-in id, or custom_ + 8 hex
+  name: string;
+  measures: string;
+  anchors: DimensionAnchors | null; // built-ins always have them; the account's own may not
+  defaultWeight: number;
+  builtin: boolean;
+  id?: string; // the account's own only
+};
+// POST /admin/rubric/dimensions (at most 50 per account). PATCH /admin/rubric/dimensions/:id takes any of these;
+// fields left out keep their value, anchors: null clears them.
+export type NewLibraryDimension = { name: string; measures: string; anchors: DimensionAnchors | null };
+export type LibraryDimensionUpdate = Partial<NewLibraryDimension>;
 // POST /admin/rubric/enhance: the AI helper's rewrite of a draft, already within the rules, so it can be saved as is.
 export type EnhancedDimension = { name: string; measures: string; anchors: DimensionAnchors };
 

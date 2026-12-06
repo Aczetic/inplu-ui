@@ -1,15 +1,28 @@
 'use client';
 
-import { ChevronsDownUp, ChevronsUpDown, Gauge } from 'lucide-react';
+// The Rubric page: the account's rubric library (eval-backend docs/ACCOUNTS.md "Rubric library per account"), which
+// campaigns pick from. The ten built-ins (text fixed, from src/lib/rubric.ts, with their 1/3/5 cards), then the
+// account's own dimensions (GET /admin/rubric) with Add, Edit (src/components/campaigns/dimension-form.tsx, with
+// Enhance with AI) and Delete (after a confirmation). Campaigns copy what they pick, so a change here applies only to
+// campaigns created or added to afterwards. Then the two computed checks, which aren't scored.
+import { AlertTriangle, ChevronsDownUp, ChevronsUpDown, Gauge, Info, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Skeleton } from '@/components/ui/skeleton';
+import { DimensionForm } from '@/components/campaigns/dimension-form';
+import { api } from '@/lib/api';
+import { MAX_LIBRARY_DIMENSIONS } from '@/lib/dimensions';
 import { CATEGORIES, COMPUTED_CHECKS, DIMENSIONS, type CategoryId } from '@/lib/rubric';
 import type { Tone } from '@/lib/stage';
-import { AnchorCards } from './anchor-cards';
+import type { LibraryDimension } from '@/lib/types';
+import { AnchorCards, AnchorsToggle } from './anchor-cards';
 import { FadeIn, HoverLift, StaggerItem, StaggerList } from './motion';
 import { PageHeader, Panel } from './page-header';
 import { StatusBadge } from './status';
+import { useLibrary } from './use-data';
 
 const totalWeight = DIMENSIONS.reduce((sum, d) => sum + d.weight, 0);
 const categoryIds = Object.keys(CATEGORIES) as CategoryId[];
@@ -26,14 +39,19 @@ export function RubricView() {
         title="Scoring rubric"
         description={
           <span className="inline-flex flex-wrap items-center gap-2">
-            The built-in dimensions every campaign starts from. Each campaign can change their weights and add its own on its page.
+            The dimensions your campaigns pick from: the built-in ones and your own. Each campaign sets its own weights.
           </span>
         }
         actions={
-          <Button variant="outline" size="sm" onClick={() => setOpen(allOpen ? [] : DIMENSIONS.map((d) => d.id))}>
-            {allOpen ? <ChevronsDownUp /> : <ChevronsUpDown />}
-            {allOpen ? 'Collapse all' : 'Expand all'}
-          </Button>
+          <>
+            <Button variant="outline" size="sm" asChild>
+              <a href="#own-dimensions">Your dimensions</a>
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => setOpen(allOpen ? [] : DIMENSIONS.map((d) => d.id))}>
+              {allOpen ? <ChevronsDownUp /> : <ChevronsUpDown />}
+              {allOpen ? 'Collapse all' : 'Expand all'}
+            </Button>
+          </>
         }
       />
 
@@ -41,6 +59,7 @@ export function RubricView() {
         <p className="max-w-3xl text-sm leading-relaxed text-foreground/85">
           Reports score their campaign&apos;s dimensions from 1 to 5, based on how the candidate worked with the coding agent across the sessions they chose to share.
           The overall score is the weighted average of the dimensions scored, so a dimension with weight 1.5 counts half as much again as one with weight 1.
+          The weights below are where a campaign starts; it can change them.
           The descriptions for 1, 3 and 5 show what each level looks like; 2 and 4 sit between them.
         </p>
         <div>
@@ -62,6 +81,11 @@ export function RubricView() {
           </ul>
         </div>
       </Panel>
+
+      <div className="space-y-1">
+        <h2 className="text-base font-semibold tracking-tight">Built-in dimensions</h2>
+        <p className="text-sm text-muted-foreground">Always in your library. Their text is fixed.</p>
+      </div>
 
       <Accordion type="multiple" value={open} onValueChange={setOpen} className="space-y-6">
         {categoryIds.map((c) => {
@@ -98,6 +122,8 @@ export function RubricView() {
         })}
       </Accordion>
 
+      <OwnDimensions />
+
       <section aria-labelledby="computed" className="space-y-2">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <h2 id="computed" className="text-sm font-semibold">
@@ -132,6 +158,171 @@ export function RubricView() {
         </StaggerList>
       </section>
     </FadeIn>
+  );
+}
+
+// The account's own dimensions: one form open at a time (adding, or editing one), and a confirmation before deleting.
+function OwnDimensions() {
+  const { library, setLibrary, loading, error, reload } = useLibrary();
+  const [form, setForm] = useState<'add' | string | null>(null); // 'add', the id of the one being edited, or none
+  const [deleting, setDeleting] = useState<(LibraryDimension & { id: string }) | null>(null);
+  const own = library.filter((d): d is LibraryDimension & { id: string } => !d.builtin && typeof d.id === 'string');
+  const atMax = own.length >= MAX_LIBRARY_DIMENSIONS;
+
+  function saved(d: LibraryDimension) {
+    setLibrary((prev) => (prev.some((row) => row.id === d.id) ? prev.map((row) => (row.id === d.id ? d : row)) : [...prev, d]));
+    setForm(null);
+  }
+
+  return (
+    <section aria-labelledby="own-dimensions" className="space-y-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="space-y-1">
+          <h2 id="own-dimensions" className="scroll-mt-20 text-base font-semibold tracking-tight">
+            Your dimensions
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            Score what the built-in ones don&apos;t cover. Campaigns start each at weight 1.
+            {!loading && !error && <span className="tabular-nums"> You can have up to {MAX_LIBRARY_DIMENSIONS} (you have {own.length}).</span>}
+          </p>
+        </div>
+        <Button size="sm" onClick={() => setForm('add')} disabled={loading || (error && library.length === 0) || form === 'add' || atMax} className="w-fit">
+          <Plus aria-hidden />
+          Add dimension
+        </Button>
+      </div>
+      <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+        <Info className="mt-px size-3.5 shrink-0" aria-hidden />
+        Changes here apply to campaigns created or added to afterwards, not to existing ones: a campaign keeps its own copy of each dimension, and reports keep the rubric they were scored with.
+      </p>
+      {atMax && <p className="text-xs text-muted-foreground">Your library is full. Delete a dimension to add another.</p>}
+
+      <div className="rounded-xl border bg-card">
+        {form === 'add' && (
+          <div className="space-y-3 border-b p-4">
+            <h3 className="text-sm font-medium">Add a dimension</h3>
+            <DimensionForm onSaved={saved} onCancel={() => setForm(null)} />
+          </div>
+        )}
+        {loading ? (
+          <div className="space-y-2 p-4">
+            {Array.from({ length: 2 }, (_, i) => (
+              <Skeleton key={i} className="h-16 rounded-lg" />
+            ))}
+          </div>
+        ) : error && library.length === 0 ? (
+          <div className="flex flex-wrap items-center gap-3 p-4 text-sm text-muted-foreground">
+            <AlertTriangle className="size-4" aria-hidden />
+            Your dimensions couldn&apos;t be loaded.
+            <Button size="xs" variant="outline" onClick={reload}>
+              Try again
+            </Button>
+          </div>
+        ) : own.length === 0 ? (
+          form !== 'add' && <p className="p-4 text-sm text-muted-foreground">You haven&apos;t written any yet. Add one, and campaigns can pick it like a built-in.</p>
+        ) : (
+          <ul className="divide-y">
+            {own.map((d) =>
+              form === d.id ? (
+                <li key={d.id} className="space-y-3 bg-muted/10 p-4">
+                  <h3 className="text-sm font-medium break-words">Edit “{d.name}”</h3>
+                  <DimensionForm editing={d} onSaved={saved} onCancel={() => setForm(null)} />
+                </li>
+              ) : (
+                <li key={d.id} className="space-y-2 px-4 py-3.5">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-sm font-medium break-words">{d.name}</h3>
+                      <p className="mt-0.5 text-sm break-words whitespace-pre-line text-muted-foreground">{d.measures}</p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span className="mr-1 rounded-md border px-1.5 py-0.5 text-xs text-muted-foreground tabular-nums">Weight {d.defaultWeight}</span>
+                      <Button size="xs" variant="ghost" onClick={() => setForm(d.id)} disabled={form !== null} aria-label={`Edit ${d.name}`}>
+                        <Pencil aria-hidden />
+                        Edit
+                      </Button>
+                      <Button size="xs" variant="ghost" onClick={() => setDeleting(d)} aria-label={`Delete ${d.name}`}>
+                        <Trash2 aria-hidden />
+                        Delete
+                      </Button>
+                    </div>
+                  </div>
+                  <AnchorsToggle anchors={d.anchors} />
+                </li>
+              ),
+            )}
+          </ul>
+        )}
+      </div>
+
+      <DeleteDialog
+        dimension={deleting}
+        onClose={() => setDeleting(null)}
+        onDeleted={(id) => {
+          setLibrary((prev) => prev.filter((row) => row.id !== id));
+          setDeleting(null);
+          if (form === id) setForm(null);
+        }}
+      />
+    </section>
+  );
+}
+
+// Confirm before deleting. A refusal (404: already gone) is shown in the dialog.
+function DeleteDialog({ dimension, onClose, onDeleted }: { dimension: (LibraryDimension & { id: string }) | null; onClose: () => void; onDeleted: (id: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function remove() {
+    if (!dimension) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api.deleteLibraryDimension(dimension.id);
+      toast.success('Dimension deleted', { description: `New campaigns can’t pick “${dimension.name}”. Campaigns that use it keep their copy.` });
+      onDeleted(dimension.id);
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : 'It wasn’t deleted. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={dimension !== null}
+      onOpenChange={(open) => {
+        if (!open && !busy) {
+          setProblem(null);
+          onClose();
+        }
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="break-words">Delete “{dimension?.name}”?</DialogTitle>
+          <DialogDescription>
+            It leaves your library, so new campaigns can&apos;t pick it. Campaigns that already use it keep their copy, and their reports keep their scores.
+          </DialogDescription>
+        </DialogHeader>
+        {problem && (
+          <p role="alert" className="text-sm text-danger">
+            {problem}
+          </p>
+        )}
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button variant="outline" disabled={busy}>
+              Cancel
+            </Button>
+          </DialogClose>
+          <Button variant="destructive" onClick={remove} disabled={busy}>
+            {busy && <Loader2 className="animate-spin" aria-hidden />}
+            Delete
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 

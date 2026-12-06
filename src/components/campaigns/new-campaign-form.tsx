@@ -1,13 +1,16 @@
 'use client';
 
 // Create a campaign: name, role, the text candidates see, when it stops taking candidates (an end date and a
-// candidate limit, both optional: limits-fields.tsx), and which rubric dimensions it scores (all by default, at
-// least MIN_CAMPAIGN_DIMENSIONS; weights and custom dimensions are edited on the campaign's page afterwards:
-// rubric-editor.tsx). A preview shows what the careers-page link will show.
-import { ArrowLeft, Check, Info, Loader2 } from 'lucide-react';
+// candidate limit, both optional: limits-fields.tsx), and which rubric dimensions it scores, picked from the account's
+// library (eval-backend docs/ACCOUNTS.md "Rubric library per account"; GET /admin/rubric): the built-ins (all picked
+// at first), then the account's own. Each picked one gets a weight, prefilled with its default (built-ins: the
+// rubric's, the account's own: 1). 3 to 20 picks (checkPicks in src/lib/dimensions.ts), sent as { key, weight } in the
+// order shown. Dimensions are written on the Rubric page (opened in a new tab so this form isn't lost; the list
+// reloads when the window gets focus back). A preview shows what the careers-page link will show.
+import { ArrowLeft, Check, ExternalLink, Info, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
@@ -16,12 +19,16 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { FadeIn } from '@/components/dashboard/motion';
 import { PageHeader, Panel } from '@/components/dashboard/page-header';
-import { invalidate, useCampaigns, useMe } from '@/components/dashboard/use-data';
+import { Skeleton } from '@/components/ui/skeleton';
+import { invalidate, useCampaigns, useLibrary, useMe } from '@/components/dashboard/use-data';
 import { useSettled } from '@/components/dashboard/use-settled';
 import { roleSuggestions } from '@/lib/account';
 import { api } from '@/lib/api';
+import { checkPicks, MAX_CAMPAIGN_DIMENSIONS, MIN_CAMPAIGN_DIMENSIONS } from '@/lib/dimensions';
+import { CATEGORIES, DIMENSIONS, dimension, type CategoryId } from '@/lib/rubric';
+import type { DimensionPick, LibraryDimension } from '@/lib/types';
 import { LimitsFields, NO_LIMITS, readDraft, type LimitsDraft } from './limits-fields';
-import { CATEGORIES, DIMENSIONS, MIN_CAMPAIGN_DIMENSIONS, type CategoryId, type Dimension, type DimensionId } from '@/lib/rubric';
+import { WeightSelect } from './weight-select';
 
 // Candidates share past sessions they choose; there's no set task.
 const DEFAULT_TEXT =
@@ -34,7 +41,10 @@ export function NewCampaignForm() {
   const [name, setName] = useState('');
   const [role, setRole] = useState('');
   const [text, setText] = useState(DEFAULT_TEXT);
-  const [chosen, setChosen] = useState<Set<DimensionId>>(() => new Set(DIMENSIONS.map((d) => d.id)));
+  // The library, and what is picked from it: key → weight. Every built-in starts picked at its default weight (the
+  // built-ins are known before the library loads: src/lib/rubric.ts).
+  const { library, loading: libraryLoading, error: libraryError, reload: reloadLibrary } = useLibrary();
+  const [picked, setPicked] = useState<Map<string, number>>(() => new Map(DIMENSIONS.map((d) => [d.id, d.weight])));
   const [limits, setLimits] = useState<LimitsDraft>(NO_LIMITS);
   const [limitsProblem, setLimitsProblem] = useState<{ text: string; field: 'date' | 'max' } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,26 +56,35 @@ export function NewCampaignForm() {
   const [previewRole] = useSettled(role.trim());
   const [previewText] = useSettled(text.trim());
 
-  const tooFew = chosen.size < MIN_CAMPAIGN_DIMENSIONS;
+  // Back from the Rubric page (opened in another tab): show the library as it is now.
+  useEffect(() => {
+    window.addEventListener('focus', reloadLibrary);
+    return () => window.removeEventListener('focus', reloadLibrary);
+  }, [reloadLibrary]);
 
-  // Both update from the latest set (not the one from this render), so quick clicks never undo each other.
-  function toggle(id: DimensionId) {
-    setChosen((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+  const builtins = library.filter((d) => d.builtin);
+  const own = library.filter((d) => !d.builtin);
+  // What is sent: the picks in the order shown (built-ins, then the account's own); keys no longer in the library drop out.
+  const picks: DimensionPick[] = library.filter((d) => picked.has(d.key)).map((d) => ({ key: d.key, weight: picked.get(d.key) ?? d.defaultWeight }));
+  const picksProblem = libraryLoading ? null : checkPicks(picks);
+
+  // Every change works on the latest map (not the one from this render), so quick clicks never undo each other.
+  function setPick(d: LibraryDimension, on: boolean, weight = d.defaultWeight) {
+    setPicked((prev) => {
+      const next = new Map(prev);
+      if (on) next.set(d.key, weight);
+      else next.delete(d.key);
       return next;
     });
   }
 
-  // Select or clear every dimension in one category.
-  function setCategory(cat: CategoryId, on: boolean) {
-    setChosen((prev) => {
-      const next = new Set(prev);
-      for (const d of DIMENSIONS) {
-        if (d.category !== cat) continue;
-        if (on) next.add(d.id);
-        else next.delete(d.id);
+  // Pick or clear every built-in in one category (a weight already chosen stays).
+  function setCategory(dims: LibraryDimension[], on: boolean) {
+    setPicked((prev) => {
+      const next = new Map(prev);
+      for (const d of dims) {
+        if (on) next.set(d.key, prev.get(d.key) ?? d.defaultWeight);
+        else next.delete(d.key);
       }
       return next;
     });
@@ -73,7 +92,7 @@ export function NewCampaignForm() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (tooFew) return;
+    if (libraryLoading || picksProblem) return;
     const read = readDraft(limits);
     if ('problem' in read) {
       setLimitsProblem({ text: read.problem, field: read.field });
@@ -87,12 +106,12 @@ export function NewCampaignForm() {
         name,
         role,
         candidateText: text,
-        dimensions: [...chosen],
+        dimensions: picks,
         expiresAt: read.limits.expiresAt,
         maxCandidates: read.limits.maxCandidates,
       });
       toast.success('Campaign created', {
-        description: 'Share its link on your careers page. Weights and your own dimensions are under Rubric on its page.',
+        description: 'Share its link on your careers page. You can change its rubric under Rubric on its page.',
       });
       invalidate();
       router.push(`/dashboard/campaigns/${campaign.id}`);
@@ -161,49 +180,94 @@ export function NewCampaignForm() {
             title="Rubric"
             action={
               <span className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
-                {chosen.size} of {DIMENSIONS.length} selected
+                {picks.length} picked
               </span>
             }
             bodyClassName="space-y-6 p-4 sm:p-5"
           >
-            <p className="text-sm text-muted-foreground">
-              Choose what this opening is scored on. The overall score averages only these.
-            </p>
-            <p className="flex items-start gap-1.5 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-              <Info className="mt-px size-3.5 shrink-0" aria-hidden />
-              <span>
-                After you create the campaign, its page is where you change the weights and add dimensions of your own (with help from the AI if you
-                like). You can change the rubric at any time; reports already written keep the rubric they were scored with.
-              </span>
-            </p>
-            {categoryIds.map((cat) => {
-              const dims = DIMENSIONS.filter((d) => d.category === cat);
-              const all = dims.every((d) => chosen.has(d.id));
-              const none = dims.every((d) => !chosen.has(d.id));
-              return (
-                <div key={cat} role="group" aria-labelledby={`category-${cat}`} className="space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 id={`category-${cat}`} className="text-sm font-medium">
-                      {CATEGORIES[cat].name}
-                      <span className="ml-2 hidden font-normal text-muted-foreground sm:inline">{CATEGORIES[cat].description}</span>
-                    </h3>
-                    <div className="flex shrink-0 gap-1">
-                      <Button type="button" variant="ghost" size="xs" disabled={all} onClick={() => setCategory(cat, true)} aria-label={`Select all ${CATEGORIES[cat].name} dimensions`}>
-                        Select all
-                      </Button>
-                      <Button type="button" variant="ghost" size="xs" disabled={none} onClick={() => setCategory(cat, false)} aria-label={`Clear ${CATEGORIES[cat].name} dimensions`}>
-                        Clear
-                      </Button>
+            <div className="space-y-2">
+              <p className="text-sm text-muted-foreground">
+                Pick {MIN_CAMPAIGN_DIMENSIONS} to {MAX_CAMPAIGN_DIMENSIONS} dimensions from your library and how much each counts. The overall score is the weighted
+                average of the picked ones: weight 2 counts twice as much as 1.
+              </p>
+              <p className="flex items-start gap-1.5 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                <Info className="mt-px size-3.5 shrink-0" aria-hidden />
+                <span>
+                  To write a dimension of your own or edit one, use the{' '}
+                  <Link href="/dashboard/rubric" target="_blank" rel="noopener" className="inline-flex items-center gap-0.5 text-foreground underline underline-offset-2">
+                    Rubric page
+                    <ExternalLink className="size-3" aria-hidden />
+                    <span className="sr-only">(opens in a new tab)</span>
+                  </Link>
+                  ; it shows up here when you come back. After you create the campaign, you can change weights, remove dimensions and add more from its page.
+                </span>
+              </p>
+            </div>
+
+            {libraryLoading ? (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {Array.from({ length: 4 }, (_, i) => (
+                  <Skeleton key={i} className="h-20 rounded-lg" />
+                ))}
+              </div>
+            ) : libraryError && library.length === 0 ? (
+              <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                Your rubric library couldn&apos;t be loaded.
+                <Button type="button" size="xs" variant="outline" onClick={reloadLibrary}>
+                  Try again
+                </Button>
+              </div>
+            ) : (
+              <>
+                {categoryIds.map((cat) => {
+                  const dims = builtins.filter((d) => dimension(d.key)?.category === cat);
+                  if (dims.length === 0) return null;
+                  const all = dims.every((d) => picked.has(d.key));
+                  const none = dims.every((d) => !picked.has(d.key));
+                  return (
+                    <div key={cat} role="group" aria-labelledby={`category-${cat}`} className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 id={`category-${cat}`} className="text-sm font-medium">
+                          {CATEGORIES[cat].name}
+                          <span className="ml-2 hidden font-normal text-muted-foreground sm:inline">{CATEGORIES[cat].description}</span>
+                        </h3>
+                        <div className="flex shrink-0 gap-1">
+                          <Button type="button" variant="ghost" size="xs" disabled={all} onClick={() => setCategory(dims, true)} aria-label={`Pick all ${CATEGORIES[cat].name} dimensions`}>
+                            Select all
+                          </Button>
+                          <Button type="button" variant="ghost" size="xs" disabled={none} onClick={() => setCategory(dims, false)} aria-label={`Clear ${CATEGORIES[cat].name} dimensions`}>
+                            Clear
+                          </Button>
+                        </div>
+                      </div>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {dims.map((d) => (
+                          <DimensionPicker key={d.key} d={d} weight={picked.get(d.key)} onChange={(on, weight) => setPick(d, on, weight)} />
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {dims.map((d) => (
-                      <DimensionToggle key={d.id} d={d} on={chosen.has(d.id)} onToggle={() => toggle(d.id)} />
-                    ))}
-                  </div>
+                  );
+                })}
+
+                <div role="group" aria-labelledby="category-own" className="space-y-2">
+                  <h3 id="category-own" className="text-sm font-medium">
+                    Your dimensions
+                    <span className="ml-2 hidden font-normal text-muted-foreground sm:inline">Written by your team on the Rubric page</span>
+                  </h3>
+                  {own.length === 0 ? (
+                    <p className="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
+                      None yet. Write one on the Rubric page to score something the built-in dimensions don&apos;t cover.
+                    </p>
+                  ) : (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {own.map((d) => (
+                        <DimensionPicker key={d.key} d={d} weight={picked.get(d.key)} onChange={(on, weight) => setPick(d, on, weight)} />
+                      ))}
+                    </div>
+                  )}
                 </div>
-              );
-            })}
+              </>
+            )}
           </Panel>
         </div>
 
@@ -224,13 +288,13 @@ export function NewCampaignForm() {
           </Panel>
 
           <div className="space-y-2">
-            <Button type="submit" className="w-full" disabled={tooFew || busy}>
+            <Button type="submit" className="w-full" disabled={libraryLoading || Boolean(picksProblem) || busy}>
               {busy && <Loader2 className="animate-spin" aria-hidden />}
               Create campaign
             </Button>
-            {tooFew && (
+            {picksProblem && (
               <p className="text-center text-xs text-danger" role="status">
-                Choose at least {MIN_CAMPAIGN_DIMENSIONS} dimensions to create the campaign.
+                {picksProblem}
               </p>
             )}
           </div>
@@ -240,35 +304,44 @@ export function NewCampaignForm() {
   );
 }
 
-// A dimension as a checkbox card: name, what it measures and its weight.
-function DimensionToggle({ d, on, onToggle }: { d: Dimension; on: boolean; onToggle: () => void }) {
+// A library dimension as a checkbox card (name, Built-in or Yours, what it measures) and, once picked, its weight.
+// weight: undefined when not picked.
+function DimensionPicker({ d, weight, onChange }: { d: LibraryDimension; weight: number | undefined; onChange: (on: boolean, weight?: number) => void }) {
+  const on = weight !== undefined;
   return (
-    <button
-      type="button"
-      role="checkbox"
-      aria-checked={on}
-      onClick={onToggle}
-      className={cn(
-        'flex w-full items-start gap-3 rounded-lg border p-3 text-left transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        on ? 'border-foreground/25 bg-muted/40' : 'hover:bg-muted/30',
-      )}
-    >
-      <span
-        className={cn(
-          'mt-0.5 grid size-4 shrink-0 place-items-center rounded-[4px] border transition-colors',
-          on ? 'border-foreground bg-foreground text-background' : 'border-input',
-        )}
-        aria-hidden
+    <div className={cn('rounded-lg border transition-colors', on ? 'border-foreground/25 bg-muted/40' : 'hover:bg-muted/30')}>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={on}
+        onClick={() => onChange(!on)}
+        className="flex w-full items-start gap-3 rounded-lg p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        {on && <Check className="size-3" strokeWidth={3} />}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-baseline justify-between gap-2">
-          <span className="text-sm font-medium">{d.name}</span>
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">Weight {d.weight}</span>
+        <span
+          className={cn(
+            'mt-0.5 grid size-4 shrink-0 place-items-center rounded-[4px] border transition-colors',
+            on ? 'border-foreground bg-foreground text-background' : 'border-input',
+          )}
+          aria-hidden
+        >
+          {on && <Check className="size-3" strokeWidth={3} />}
         </span>
-        <span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">{d.measures}</span>
-      </span>
-    </button>
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline justify-between gap-2">
+            <span className="text-sm font-medium break-words">{d.name}</span>
+            {!on && <span className="shrink-0 text-xs text-muted-foreground tabular-nums">Weight {d.defaultWeight}</span>}
+          </span>
+          <span className="mt-0.5 line-clamp-3 block text-xs leading-relaxed break-words text-muted-foreground">{d.measures}</span>
+        </span>
+      </button>
+      {on && (
+        <div className="flex items-center gap-2 px-3 pb-3 pl-10">
+          <span className="text-xs text-muted-foreground" aria-hidden>
+            Weight
+          </span>
+          <WeightSelect value={weight} onChange={(w) => onChange(true, w)} label={`Weight of ${d.name}`} />
+        </div>
+      )}
+    </div>
   );
 }

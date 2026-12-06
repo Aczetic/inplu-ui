@@ -19,13 +19,16 @@ import type {
   CreatedInvite,
   Decision,
   DecisionResult,
-  DimensionUpdate,
+  DimensionFromLibrary,
+  DimensionWeightUpdate,
   EnhancedDimension,
   FeedEvent,
   InviteDetail,
   InviteRow,
+  LibraryDimension,
+  LibraryDimensionUpdate,
   NewCampaign,
-  NewDimension,
+  NewLibraryDimension,
   PublicCampaign,
   PublicInvite,
   ReportRow,
@@ -95,8 +98,8 @@ export const api = {
   listCampaigns: (): Promise<Campaign[]> => source.listCampaigns(),
   // GET /admin/campaigns/:id (null when unknown or not shared with the account)
   getCampaign: (id: string): Promise<Campaign | null> => source.getCampaign(id),
-  // POST /admin/campaigns: at least MIN_CAMPAIGN_DIMENSIONS (rubric.ts), a name and a role (400 otherwise); an
-  // optional end date and candidate limit (rules: src/lib/campaign.ts)
+  // POST /admin/campaigns: a name, a role and 3 to 20 dimensions from the library, each { key, weight } (400 otherwise;
+  // src/lib/dimensions.ts checkPicks); an optional end date and candidate limit (rules: src/lib/campaign.ts)
   createCampaign: (input: NewCampaign): Promise<Campaign> => source.createCampaign(input),
   // PATCH /admin/campaigns/:id { expiresAt?, maxCandidates? } (owner or admin): change or clear (null) the end
   // date and the candidate limit; fields left out keep their value
@@ -113,15 +116,28 @@ export const api = {
   // POST /admin/shares/accept: the share link's token adds the campaign to the account
   acceptShare: (token: string): Promise<{ campaignId: string }> => source.acceptShare(token),
 
-  // A campaign's own rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3"; rules: src/lib/dimensions.ts).
+  // The account's rubric library (eval-backend docs/ACCOUNTS.md "Rubric library per account"; rules:
+  // src/lib/dimensions.ts): the built-ins and the account's own dimensions, which campaigns pick from. Only the signed-in
+  // account's own; built-ins can't change. Campaigns copy what they pick, so changes here never touch them.
+  // GET /admin/rubric: built-ins first, then the account's own, oldest first
+  listLibrary: (): Promise<LibraryDimension[]> => source.listLibrary(),
+  // POST /admin/rubric/dimensions: a new dimension of the account's own (409 at 50)
+  addLibraryDimension: (input: NewLibraryDimension): Promise<LibraryDimension> => source.addLibraryDimension(input),
+  // PATCH /admin/rubric/dimensions/:id: any of name, measures, anchors (null clears them)
+  updateLibraryDimension: (id: string, update: LibraryDimensionUpdate): Promise<LibraryDimension> => source.updateLibraryDimension(id, update),
+  // DELETE /admin/rubric/dimensions/:id: campaigns that use it keep their copy
+  deleteLibraryDimension: (id: string): Promise<{ ok: true }> => source.deleteLibraryDimension(id),
+
+  // A campaign's own rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3" and "Rubric library per account").
   // Any member reads it; the owner and admins change it (403 otherwise). Reports already written keep the rubric
   // they were scored with.
   // GET /admin/campaigns/:id/dimensions: in order
   listDimensions: (campaignId: string): Promise<CampaignDimension[]> => source.listDimensions(campaignId),
-  // POST /admin/campaigns/:id/dimensions: a custom dimension at the end. 409 at 20 dimensions.
-  addDimension: (campaignId: string, input: NewDimension): Promise<CampaignDimension> => source.addDimension(campaignId, input),
-  // PATCH /admin/campaigns/:id/dimensions/:dimId: built-ins take only weight (400 otherwise)
-  updateDimension: (campaignId: string, dimensionId: string, update: DimensionUpdate): Promise<CampaignDimension> =>
+  // POST /admin/campaigns/:id/dimensions { key, weight? }: a copy of a library dimension at the end (weight left out:
+  // its default). 409 when the campaign already has it or has 20.
+  addDimension: (campaignId: string, input: DimensionFromLibrary): Promise<CampaignDimension> => source.addDimension(campaignId, input),
+  // PATCH /admin/campaigns/:id/dimensions/:dimId { weight }: the weight only
+  updateDimension: (campaignId: string, dimensionId: string, update: DimensionWeightUpdate): Promise<CampaignDimension> =>
     source.updateDimension(campaignId, dimensionId, update),
   // DELETE /admin/campaigns/:id/dimensions/:dimId: a custom or built-in one. 409 at 3 dimensions.
   deleteDimension: (campaignId: string, dimensionId: string): Promise<{ ok: true }> => source.deleteDimension(campaignId, dimensionId),

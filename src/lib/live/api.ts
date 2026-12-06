@@ -19,7 +19,7 @@ import { checkAiFilterQuery } from '../ai-filter';
 import { EMAIL_NOT_SENT } from '../auth';
 import { asClosedReason, checkLimits } from '../campaign';
 import { ApiError } from '../mock/api';
-import { checkDimension, checkEnhanceDraft, checkNewDimension, cleanDimension } from '../dimensions';
+import { checkDimension, checkEnhanceDraft, checkNewDimension, checkPicks, checkWeight, cleanDimension } from '../dimensions';
 import { reportOverall } from '../rubric';
 import { plural } from '../stage';
 import { asSentence, ENHANCE_FAILED_TEXT, ENHANCE_NOT_SET_UP_TEXT, enhanceWaitText, INVITE_CLOSED_TEXT, resendWaitText } from '../wording';
@@ -37,15 +37,18 @@ import type {
   CreatedInvite,
   Decision,
   DecisionResult,
-  DimensionUpdate,
+  DimensionFromLibrary,
+  DimensionWeightUpdate,
   EnhancedDimension,
   FeedEvent,
   InviteDetail,
   InviteRow,
   InviteStatus,
   Isolation,
+  LibraryDimension,
+  LibraryDimensionUpdate,
   NewCampaign,
-  NewDimension,
+  NewLibraryDimension,
   PublicCampaign,
   PublicInvite,
   ReportRow,
@@ -460,20 +463,23 @@ export async function getCampaign(id: string): Promise<Campaign | null> {
   return campaign && toCampaign(campaign);
 }
 
-// POST /admin/campaigns: 201 with the new campaign; the account becomes its owner. The end date and limit are
-// checked here first (src/lib/campaign.ts) and sent only when set.
+// POST /admin/campaigns: 201 with the new campaign; the account becomes its owner. The picks (src/lib/dimensions.ts),
+// end date and limit (src/lib/campaign.ts) are checked here first; the end date and limit are sent only when set.
+// A 400 the checks can't foresee (a library dimension deleted in another tab) shows the backend's message, which
+// names the key.
 export async function createCampaign(input: NewCampaign): Promise<Campaign> {
-  const problem = checkLimits({ expiresAt: input.expiresAt ?? null, maxCandidates: input.maxCandidates ?? null });
+  const problem = checkPicks(input.dimensions) ?? checkLimits({ expiresAt: input.expiresAt ?? null, maxCandidates: input.maxCandidates ?? null });
   if (problem) throw new ApiError(400, problem);
   const campaign = await call<BackendCampaign>('POST', 'campaigns', {
     body: {
       name: input.name.trim(),
       role: input.role.trim(),
       candidateText: input.candidateText.trim(),
-      dimensions: input.dimensions,
+      dimensions: input.dimensions.map(({ key, weight }) => ({ key, weight })),
       ...(input.expiresAt ? { expiresAt: input.expiresAt } : {}),
       ...(input.maxCandidates ? { maxCandidates: input.maxCandidates } : {}),
     },
+    messages: { 400: (data) => (typeof data?.message === 'string' ? asSentence(data.message) : STATUS_TEXT[400]) },
   });
   return toCampaign(campaign);
 }
@@ -540,16 +546,55 @@ export async function acceptShare(token: string): Promise<{ campaignId: string }
 }
 
 // ---------------------------------------------------------------------------------------------
-// A campaign's own rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3"). Each change is checked here first
-// (src/lib/dimensions.ts), so a refusal reads as a sentence; the backend's 409 messages (at least 3, at most 20
-// dimensions) are shown as they come.
+// The account's rubric library (eval-backend docs/ACCOUNTS.md "Rubric library per account") and a campaign's own
+// rubric (phase 3). Each change is checked here first (src/lib/dimensions.ts), so a refusal reads as a sentence; the
+// backend's 409 messages (at most 50 in the library; at least 3, at most 20 in a campaign, or already in it) and its
+// 400 for an unknown key are shown as they come.
 // ---------------------------------------------------------------------------------------------
 
-const DIMENSION_MESSAGES: Record<number, Message> = {
+const backendSentence = (fallback: string) => (data: Record<string, unknown> | null) => (typeof data?.message === 'string' ? asSentence(data.message) : fallback);
+
+const LIBRARY_MESSAGES: Record<number, Message> = {
   400: 'That wasn’t accepted. Check the fields and try again.',
+  404: 'This dimension wasn’t found. It may have been deleted; reload the page.',
+  409: backendSentence('Your library is full. Delete a dimension to add another.'),
+};
+
+const libraryPath = (id?: string) => (id ? `rubric/dimensions/${encodeURIComponent(id)}` : 'rubric/dimensions');
+
+// GET /admin/rubric: built-ins first in rubric order, then the account's own, oldest first.
+export async function listLibrary(): Promise<LibraryDimension[]> {
+  const { dimensions } = await call<{ dimensions: LibraryDimension[] }>('GET', 'rubric');
+  return dimensions;
+}
+
+// POST /admin/rubric/dimensions: 201 with the new dimension (default weight 1).
+export async function addLibraryDimension(input: NewLibraryDimension): Promise<LibraryDimension> {
+  const dimension = cleanDimension(input);
+  const problem = checkNewDimension(dimension);
+  if (problem) throw new ApiError(400, problem.message);
+  return call('POST', libraryPath(), { body: dimension, messages: LIBRARY_MESSAGES });
+}
+
+// PATCH /admin/rubric/dimensions/:id: the updated dimension.
+export async function updateLibraryDimension(id: string, update: LibraryDimensionUpdate): Promise<LibraryDimension> {
+  const changes = cleanDimension(update);
+  const problem = checkDimension(changes);
+  if (problem) throw new ApiError(400, problem.message);
+  return call('PATCH', libraryPath(id), { body: changes, messages: LIBRARY_MESSAGES });
+}
+
+// DELETE /admin/rubric/dimensions/:id: { ok: true }. Sent without a body (the route handler passes none on).
+export async function deleteLibraryDimension(id: string): Promise<{ ok: true }> {
+  await call('DELETE', libraryPath(id), { messages: LIBRARY_MESSAGES });
+  return { ok: true };
+}
+
+const DIMENSION_MESSAGES: Record<number, Message> = {
+  400: backendSentence('That wasn’t accepted. Reload the page and try again.'),
   403: 'Only the campaign’s owner or an admin can change its rubric.',
   404: 'This dimension or campaign wasn’t found. It may have been removed; reload the page.',
-  409: (data) => (typeof data?.message === 'string' ? asSentence(data.message) : 'That change would leave the campaign with too few or too many dimensions.'),
+  409: backendSentence('That change would leave the campaign with too few or too many dimensions.'),
 };
 
 const dimensionPath = (campaignId: string, dimensionId?: string) =>
@@ -561,20 +606,21 @@ export async function listDimensions(campaignId: string): Promise<CampaignDimens
   return dimensions;
 }
 
-// POST /admin/campaigns/:id/dimensions: 201 with the new custom dimension (at the end).
-export async function addDimension(campaignId: string, input: NewDimension): Promise<CampaignDimension> {
-  const dimension = cleanDimension(input);
-  const problem = checkNewDimension(dimension);
-  if (problem) throw new ApiError(400, problem.message);
-  return call('POST', dimensionPath(campaignId), { body: dimension, messages: DIMENSION_MESSAGES });
+// POST /admin/campaigns/:id/dimensions { key, weight? }: 201 with the copy of the library dimension (at the end).
+export async function addDimension(campaignId: string, input: DimensionFromLibrary): Promise<CampaignDimension> {
+  if (input.weight !== undefined) {
+    const problem = checkWeight(input.weight);
+    if (problem) throw new ApiError(400, problem);
+  }
+  const body = input.weight === undefined ? { key: input.key } : { key: input.key, weight: input.weight };
+  return call('POST', dimensionPath(campaignId), { body, messages: DIMENSION_MESSAGES });
 }
 
-// PATCH /admin/campaigns/:id/dimensions/:dimId: the updated dimension. Built-ins take only `weight`.
-export async function updateDimension(campaignId: string, dimensionId: string, update: DimensionUpdate): Promise<CampaignDimension> {
-  const changes = cleanDimension(update);
-  const problem = checkDimension(changes);
-  if (problem) throw new ApiError(400, problem.message);
-  return call('PATCH', dimensionPath(campaignId, dimensionId), { body: changes, messages: DIMENSION_MESSAGES });
+// PATCH /admin/campaigns/:id/dimensions/:dimId { weight }: the updated dimension.
+export async function updateDimension(campaignId: string, dimensionId: string, update: DimensionWeightUpdate): Promise<CampaignDimension> {
+  const problem = checkWeight(update.weight);
+  if (problem) throw new ApiError(400, problem);
+  return call('PATCH', dimensionPath(campaignId, dimensionId), { body: { weight: update.weight }, messages: DIMENSION_MESSAGES });
 }
 
 // DELETE /admin/campaigns/:id/dimensions/:dimId: { ok: true }. Sent without a body (the route handler passes none on).
@@ -604,7 +650,6 @@ export async function enhanceDimension(draft: { name: string; measures: string }
 export async function aiFilter(campaignId: string, query: string): Promise<AiFilterResult> {
   const problem = checkAiFilterQuery(query);
   if (problem) throw new ApiError(400, problem);
-  const backendMessage = (fallback: string) => (data: Record<string, unknown> | null) => (typeof data?.message === 'string' ? asSentence(data.message) : fallback);
   const answer = await call<Partial<AiFilterResult>>('POST', `campaigns/${encodeURIComponent(campaignId)}/ai-filter`, {
     body: { query: query.trim() },
     messages: {
@@ -613,9 +658,9 @@ export async function aiFilter(campaignId: string, query: string): Promise<AiFil
       429: (data) =>
         typeof data?.retryAfterSeconds === 'number'
           ? `${asSentence(typeof data.message === 'string' ? data.message : 'Too many AI requests this hour')} You can ask again in about ${plural(Math.max(1, Math.ceil(data.retryAfterSeconds / 60)), 'minute')}.`
-          : backendMessage('Too many AI requests this hour. Try again later.')(data),
-      502: backendMessage('The AI filter couldn’t answer. Try again in a moment.'),
-      503: backendMessage('The AI filter isn’t set up on this server.'),
+          : backendSentence('Too many AI requests this hour. Try again later.')(data),
+      502: backendSentence('The AI filter couldn’t answer. Try again in a moment.'),
+      503: backendSentence('The AI filter isn’t set up on this server.'),
     },
   });
   const candidates = Array.isArray(answer.candidates)

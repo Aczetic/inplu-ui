@@ -4,7 +4,7 @@
 // revoke) a page calls `invalidate()` so every list on screen reloads.
 import { startTransition, useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import type { Campaign, CampaignDimension, FeedEvent, InviteRow, User } from '@/lib/types';
+import type { Campaign, CampaignDimension, FeedEvent, InviteRow, LibraryDimension, User } from '@/lib/types';
 
 const CHANGED = 'inplu:data-changed';
 
@@ -76,4 +76,10 @@ export function useDimensions(campaignId: string) {
   const load = useCallback(() => api.listDimensions(campaignId), [campaignId]);
   const { data, setData, ...rest } = useLoader<CampaignDimension[]>(load, []);
   return { dimensions: data, setDimensions: setData, ...rest };
+}
+
+// The account's rubric library (GET /admin/rubric): built-ins first, then the account's own.
+export function useLibrary() {
+  const { data, setData, ...rest } = useLoader<LibraryDimension[]>(api.listLibrary, []);
+  return { library: data, setLibrary: setData, ...rest };
 }

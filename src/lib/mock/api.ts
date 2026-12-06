@@ -6,8 +6,8 @@
 import { canAdminCampaign, canDeleteCampaign, canDeleteInvite, canEditCampaign, checkAccountUpdate, checkInvitees, checkPersonName, cleanInvitees, cleanRoles } from '../account';
 import { checkAiFilterQuery } from '../ai-filter';
 import { checkLimits, closedReason, seatsTaken } from '../campaign';
-import { checkDimension, checkEnhanceDraft, checkNewDimension, cleanDimension, DIMENSION_NAME_MAX, MAX_CAMPAIGN_DIMENSIONS } from '../dimensions';
-import { chosenDimensions, MIN_CAMPAIGN_DIMENSIONS, reportOverall } from '../rubric';
+import { checkDimension, checkEnhanceDraft, checkNewDimension, checkPicks, checkWeight, cleanDimension, DEFAULT_WEIGHT, DIMENSION_NAME_MAX, MAX_CAMPAIGN_DIMENSIONS, MAX_LIBRARY_DIMENSIONS } from '../dimensions';
+import { chosenDimensions, DIMENSIONS, MIN_CAMPAIGN_DIMENSIONS, reportOverall } from '../rubric';
 import { canRetryReport, isFlagged, resendWaitSeconds } from '../stage';
 import { enhanceWaitText, INVITE_CLOSED_TEXT, resendWaitText } from '../wording';
 import type {
@@ -24,20 +24,23 @@ import type {
   CreatedInvite,
   Decision,
   DecisionResult,
-  DimensionUpdate,
+  DimensionFromLibrary,
+  DimensionWeightUpdate,
   EnhancedDimension,
   FeedEvent,
   InviteDetail,
   InviteRow,
+  LibraryDimension,
+  LibraryDimensionUpdate,
   NewCampaign,
-  NewDimension,
+  NewLibraryDimension,
   PublicCampaign,
   PublicInvite,
   ReportRow,
   ShareRole,
   User,
 } from '../types';
-import { CAMPAIGNS, INVITES, LOADED_AT, ME, MOCK_IDS, findCampaign, findInvite, findInviteByCode, makeInvite, pushEvent, type MockCampaign, type MockInvite } from './data';
+import { CAMPAIGNS, INVITES, LIBRARY, LOADED_AT, ME, MOCK_IDS, findCampaign, findInvite, findInviteByCode, makeInvite, pushEvent, type MockCampaign, type MockInvite } from './data';
 
 // Errors carry the HTTP status, like a real fetch wrapper would, and for a 409 from apply or POST /admin/invites
 // the reason the campaign takes no new candidates (src/lib/campaign.ts).
@@ -613,35 +616,45 @@ export async function getCampaign(id: string): Promise<Campaign | null> {
   return c ? clone(toCampaign(c)) : null;
 }
 
-// POST /admin/campaigns. 400 without a name or role, with fewer than MIN_CAMPAIGN_DIMENSIONS dimensions, or with
-// an end date that isn't in the future or a limit outside 1–100000.
+// POST /admin/campaigns. 400 without a name or role, with picks outside 3–20, twice the same key, a key that isn't a
+// built-in or in the library, a weight off the choices (src/lib/dimensions.ts), or an end date that isn't in the
+// future or a limit outside 1–100000. Each pick is copied into the campaign's rubric with its weight, in the order sent.
 export async function createCampaign(input: NewCampaign): Promise<Campaign> {
   await delay();
   tick();
   const name = input.name.trim();
   const role = input.role.trim();
-  // Known ids only, kept in rubric order.
-  const dimensions = chosenDimensions(input.dimensions).map((d) => d.id);
   if (!name) throw new ApiError(400, 'Enter a name for the campaign.');
   if (!role) throw new ApiError(400, 'Enter the role.');
-  if (dimensions.length < MIN_CAMPAIGN_DIMENSIONS) throw new ApiError(400, `Choose at least ${MIN_CAMPAIGN_DIMENSIONS} dimensions.`);
+  const picksProblem = checkPicks(input.dimensions);
+  if (picksProblem) throw new ApiError(400, picksProblem);
+  const library = libraryRows();
+  const picked = input.dimensions.map((p) => {
+    const d = library.find((row) => row.key === p.key);
+    if (!d) throw new ApiError(400, `“${p.key}” isn’t in your rubric library. Reload the page and pick again.`);
+    return { d, weight: p.weight };
+  });
   const limits = { expiresAt: input.expiresAt ?? null, maxCandidates: input.maxCandidates ?? null };
   const problem = checkLimits(limits);
   if (problem) throw new ApiError(400, problem);
+  const at = nowIso();
   const campaign: MockCampaign = {
     id: newId(),
     name,
     role,
     candidateText: input.candidateText.trim(),
-    dimensions,
+    dimensions: [],
     status: 'open',
-    createdAt: nowIso(),
+    createdAt: at,
     access: 'owner',
     expiresAt: limits.expiresAt && new Date(limits.expiresAt).toISOString(),
     maxCandidates: limits.maxCandidates,
   };
   CAMPAIGNS.unshift(campaign);
-  dimensionsOf(campaign); // its own copy of the chosen built-ins
+  saveDimensions(
+    campaign,
+    picked.map(({ d, weight }, i) => copyOf(d, weight, i, at)),
+  );
   return clone(toCampaign(campaign));
 }
 
@@ -714,13 +727,81 @@ export async function acceptShare(token: string): Promise<{ campaignId: string }
 }
 
 // ---------------------------------------------------------------------------------------------
-// A campaign's own rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3"), with the backend's rules
-// (src/lib/dimensions.ts) and order of checks: 404 campaign → 403 → 404 dimension → 400 → 409.
+// The account's rubric library (eval-backend docs/ACCOUNTS.md "Rubric library per account"): the built-ins from
+// src/lib/rubric.ts, then the demo account's own dimensions (LIBRARY in ./data.ts), with the backend's rules
+// (src/lib/dimensions.ts). Campaigns copy what they pick, so changing the library never changes a campaign.
 // ---------------------------------------------------------------------------------------------
 
-// Each campaign's dimensions, made on first use from its built-in keys (the rubric's text and default weights),
-// like the backend's back-fill. Every change writes the keys back to the campaign's `dimensions`.
+function libraryRows(): LibraryDimension[] {
+  return [
+    ...DIMENSIONS.map((d) => ({ key: d.id, name: d.name, measures: d.measures, anchors: { ...d.anchors }, defaultWeight: d.weight, builtin: true })),
+    ...LIBRARY.map((d) => ({ id: d.id, key: d.key, name: d.name, measures: d.measures, anchors: d.anchors, defaultWeight: DEFAULT_WEIGHT, builtin: false })),
+  ];
+}
+
+const toLibraryDimension = (id: string) => libraryRows().find((d) => d.id === id) as LibraryDimension;
+
+function findOwn(id: string) {
+  const d = LIBRARY.find((row) => row.id === id);
+  if (!d) throw new ApiError(404, 'This dimension wasn’t found. It may have been deleted; reload the page.');
+  return d;
+}
+
+// GET /admin/rubric
+export async function listLibrary(): Promise<LibraryDimension[]> {
+  await delay();
+  return clone(libraryRows());
+}
+
+// POST /admin/rubric/dimensions: 409 at 50 of the account's own.
+export async function addLibraryDimension(input: NewLibraryDimension): Promise<LibraryDimension> {
+  await delay();
+  const fields = cleanDimension(input);
+  const problem = checkNewDimension(fields);
+  if (problem) throw new ApiError(400, problem.message);
+  if (LIBRARY.length >= MAX_LIBRARY_DIMENSIONS) throw new ApiError(409, `Your library can hold at most ${MAX_LIBRARY_DIMENSIONS} dimensions of your own. Delete one to add another.`);
+  const at = nowIso();
+  const id = newId();
+  LIBRARY.push({ id, key: `custom_${newId().replace(/-/g, '').slice(0, 8)}`, name: fields.name, measures: fields.measures, anchors: fields.anchors ?? null, createdAt: at, updatedAt: at });
+  return clone(toLibraryDimension(id));
+}
+
+// PATCH /admin/rubric/dimensions/:id: fields left out keep their value, anchors: null clears them.
+export async function updateLibraryDimension(id: string, update: LibraryDimensionUpdate): Promise<LibraryDimension> {
+  await delay();
+  const row = findOwn(id);
+  const changes = cleanDimension(update);
+  const problem = checkDimension(changes);
+  if (problem) throw new ApiError(400, problem.message);
+  if (changes.name !== undefined) row.name = changes.name;
+  if (changes.measures !== undefined) row.measures = changes.measures;
+  if (changes.anchors !== undefined) row.anchors = changes.anchors;
+  row.updatedAt = nowIso();
+  return clone(toLibraryDimension(id));
+}
+
+// DELETE /admin/rubric/dimensions/:id: campaigns that use it keep their copy.
+export async function deleteLibraryDimension(id: string): Promise<{ ok: true }> {
+  await delay();
+  const row = findOwn(id);
+  LIBRARY.splice(LIBRARY.indexOf(row), 1);
+  return { ok: true };
+}
+
+// ---------------------------------------------------------------------------------------------
+// A campaign's own rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3" and "Rubric library per account"), with
+// the backend's rules (src/lib/dimensions.ts) and order of checks: 404 campaign → 403 → 404 dimension → 400 → 409.
+// ---------------------------------------------------------------------------------------------
+
+// Each campaign's dimensions. The seeded campaigns' are made on first use from their built-in keys (the rubric's text
+// and default weights), like the backend's back-fill; new campaigns get theirs when created. Every change writes the
+// keys back to the campaign's `dimensions`.
 const DIMENSIONS_BY_CAMPAIGN = new Map<string, CampaignDimension[]>();
+
+// A campaign's copy of a library dimension.
+function copyOf(d: LibraryDimension, weight: number, position: number, at: string): CampaignDimension {
+  return { id: newId(), key: d.key, name: d.name, measures: d.measures, anchors: d.anchors && { ...d.anchors }, weight, builtin: d.builtin, position, createdAt: at, updatedAt: at };
+}
 
 function dimensionsOf(c: MockCampaign): CampaignDimension[] {
   let rows = DIMENSIONS_BY_CAMPAIGN.get(c.id);
@@ -770,47 +851,35 @@ export async function listDimensions(campaignId: string): Promise<CampaignDimens
   return clone(dimensionsOf(c));
 }
 
-// POST /admin/campaigns/:id/dimensions: a custom dimension (key custom_ + 8 hex) at the end. 409 at 20.
-export async function addDimension(campaignId: string, input: NewDimension): Promise<CampaignDimension> {
+// POST /admin/campaigns/:id/dimensions { key, weight? }: a copy of a library dimension at the end, at its default
+// weight unless one is sent. 400 for a key not in the library, 409 when the campaign already has it or has 20.
+export async function addDimension(campaignId: string, input: DimensionFromLibrary): Promise<CampaignDimension> {
   await delay();
   const c = campaignToChange(campaignId);
-  const fields = cleanDimension(input);
-  const problem = checkNewDimension(fields);
-  if (problem) throw new ApiError(400, problem.message);
+  const d = libraryRows().find((row) => row.key === input.key);
+  if (!d) throw new ApiError(400, 'That dimension isn’t in your rubric library any more. Reload the page.');
+  if (input.weight !== undefined) {
+    const problem = checkWeight(input.weight);
+    if (problem) throw new ApiError(400, problem);
+  }
   const rows = dimensionsOf(c);
+  if (rows.some((row) => row.key === d.key)) throw new ApiError(409, `This campaign already scores “${d.name}”.`);
   if (rows.length >= MAX_CAMPAIGN_DIMENSIONS) throw new ApiError(409, `A campaign can have at most ${MAX_CAMPAIGN_DIMENSIONS} dimensions.`);
-  const at = nowIso();
-  const row: CampaignDimension = {
-    id: newId(),
-    key: `custom_${newId().replace(/-/g, '').slice(0, 8)}`,
-    name: fields.name,
-    measures: fields.measures,
-    anchors: fields.anchors ?? null,
-    weight: fields.weight,
-    builtin: false,
-    position: rows.length ? Math.max(...rows.map((d) => d.position)) + 1 : 0,
-    createdAt: at,
-    updatedAt: at,
-  };
+  const position = rows.length ? Math.max(...rows.map((row) => row.position)) + 1 : 0;
+  const row = copyOf(d, input.weight ?? d.defaultWeight, position, nowIso());
   saveDimensions(c, [...rows, row]);
   return clone(row);
 }
 
-// PATCH /admin/campaigns/:id/dimensions/:dimId: fields left out keep their value, anchors: null clears them.
-// Built-ins: any text field refuses the whole change (400).
-export async function updateDimension(campaignId: string, dimensionId: string, update: DimensionUpdate): Promise<CampaignDimension> {
+// PATCH /admin/campaigns/:id/dimensions/:dimId { weight }: the weight only (text is edited in the library).
+export async function updateDimension(campaignId: string, dimensionId: string, update: DimensionWeightUpdate): Promise<CampaignDimension> {
   await delay();
   const c = campaignToChange(campaignId);
   const row = findDimension(c, dimensionId);
-  const changes = cleanDimension(update);
-  const problem = checkDimension(changes);
-  if (problem) throw new ApiError(400, problem.message);
-  const { weight, ...text } = changes;
-  if (row.builtin && Object.values(text).some((v) => v !== undefined)) {
-    throw new ApiError(400, 'Only the weight of a built-in dimension can change. Add a custom dimension to score something else.');
-  }
-  Object.assign(row, Object.fromEntries(Object.entries(text).filter(([, v]) => v !== undefined)));
-  if (weight !== undefined) row.weight = weight;
+  if (Object.keys(update).some((field) => field !== 'weight')) throw new ApiError(400, 'Only the weight can change here. Edit the text on the Rubric page.');
+  const problem = checkWeight(update.weight);
+  if (problem) throw new ApiError(400, problem);
+  row.weight = update.weight;
   row.updatedAt = nowIso();
   return clone(row);
 }

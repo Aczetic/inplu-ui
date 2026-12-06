@@ -10,7 +10,7 @@
 // is moving forward and Mei was not selected; the other finished reports are still undecided.
 
 import { DIMENSIONS, RUBRIC_VERSION } from '../rubric';
-import type { ActivityEvent, Campaign, Consent, Decision, EventKind, Report, ReportRow, SessionSummary, Stats, User } from '../types';
+import type { ActivityEvent, Campaign, Consent, Decision, DimensionAnchors, EventKind, Report, ReportRow, SessionSummary, Stats, User } from '../types';
 
 export const LOADED_AT = Date.now();
 export const MINUTE = 60_000;
@@ -218,6 +218,27 @@ export const CAMPAIGNS: MockCampaign[] = [
 ];
 
 export const findCampaign = (id: string) => CAMPAIGNS.find((c) => c.id === id);
+
+// The demo account's own rubric dimensions (eval-backend docs/ACCOUNTS.md "Rubric library per account"), oldest
+// first. The built-ins aren't stored: they come from src/lib/rubric.ts. One is here so the Rubric page and the New
+// campaign form show what an account's own dimension looks like; no campaign uses it yet.
+export type MockLibraryDimension = { id: string; key: string; name: string; measures: string; anchors: DimensionAnchors | null; createdAt: string; updatedAt: string };
+export const LIBRARY: MockLibraryDimension[] = [
+  {
+    id: '8b1e4f72-0c3d-4a59-9e26-5f7a1d3c8b40',
+    key: 'custom_4f2a9c1e',
+    name: 'Handling failing tests',
+    measures:
+      'What the candidate does when a test fails while working with the agent: whether they read the failure, find out why it fails and fix the cause, or ask the agent to change or skip the test until it passes.',
+    anchors: {
+      1: 'Asks the agent to make the test pass, and accepts a change to the test or a skip without question.',
+      3: 'Reads the failure and asks for a fix to the code, but rarely checks whether the test itself was right.',
+      5: 'Reads the failure, decides whether the code or the test is wrong, and has the agent fix that and re-run the suite.',
+    },
+    createdAt: ago(9000),
+    updatedAt: ago(9000),
+  },
+];
 
 // ---------------------------------------------------------------------------------------------
 // Reports (rubric v2). Evidence points at a session and turn; it never quotes what was typed.
