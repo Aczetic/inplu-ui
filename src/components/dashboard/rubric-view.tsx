@@ -3,9 +3,8 @@
 import { ChevronsDownUp, ChevronsUpDown, Gauge } from 'lucide-react';
 import { useState } from 'react';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { CATEGORIES, COMPUTED_CHECKS, DIMENSIONS, RUBRIC_VERSION, type CategoryId } from '@/lib/rubric';
+import { CATEGORIES, COMPUTED_CHECKS, DIMENSIONS, type CategoryId } from '@/lib/rubric';
 import type { Tone } from '@/lib/stage';
 import { AnchorCards } from './anchor-cards';
 import { FadeIn, HoverLift, StaggerItem, StaggerList } from './motion';
@@ -28,9 +27,6 @@ export function RubricView() {
         description={
           <span className="inline-flex flex-wrap items-center gap-2">
             The built-in dimensions every campaign starts from. Each campaign can change their weights and add its own on its page.
-            <Badge variant="outline" className="tabular-nums">
-              Rubric {RUBRIC_VERSION}
-            </Badge>
           </span>
         }
         actions={

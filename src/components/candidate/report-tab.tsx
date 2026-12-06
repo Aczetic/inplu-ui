@@ -263,7 +263,7 @@ function ReportView({ report, dimensions }: { report: Report; dimensions?: strin
       </section>
 
       <p className="text-xs text-muted-foreground">
-        Written {formatDateTime(report.generatedAt)} · Rubric {report.rubricVersion}
+        Written {formatDateTime(report.generatedAt)}
       </p>
     </div>
   );
