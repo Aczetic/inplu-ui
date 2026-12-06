@@ -193,7 +193,7 @@ function ReportView({ report, dimensions }: { report: Report; dimensions?: strin
       </section>
 
       <section>
-        <SectionTitle description="Each score is out of 5. The line under it is what that level looks like in the rubric.">Scores</SectionTitle>
+        <SectionTitle description="Each score is out of 5, with what the candidate did. The smaller line is what that level looks like in the rubric.">Scores</SectionTitle>
         <div className="space-y-6">
           {(Object.keys(CATEGORIES) as CategoryId[]).map((cat) => {
             const inCategory = dims.filter((d) => d.builtin?.category === cat);
@@ -207,7 +207,7 @@ function ReportView({ report, dimensions }: { report: Report; dimensions?: strin
                 <StaggerList className="divide-y rounded-xl border bg-card">
                   {inCategory.map((d) => (
                     <StaggerItem key={d.key} className="px-4 py-3">
-                      <DimensionRow d={d} score={evaluation.scores[d.key]} />
+                      <DimensionRow d={d} score={evaluation.scores[d.key]} remark={evaluation.remarks?.[d.key]} />
                     </StaggerItem>
                   ))}
                 </StaggerList>
@@ -223,7 +223,7 @@ function ReportView({ report, dimensions }: { report: Report; dimensions?: strin
               <StaggerList className="divide-y rounded-xl border bg-card">
                 {custom.map((d) => (
                   <StaggerItem key={d.key} className="px-4 py-3">
-                    <DimensionRow d={d} score={evaluation.scores[d.key]} />
+                    <DimensionRow d={d} score={evaluation.scores[d.key]} remark={evaluation.remarks?.[d.key]} />
                   </StaggerItem>
                 ))}
               </StaggerList>
@@ -276,7 +276,7 @@ function Check({ name, tone, value, note }: { name: string; tone: Tone; value: s
         <span className="text-xs font-medium text-muted-foreground">{name}</span>
         <StatusBadge tone={tone}>{value}</StatusBadge>
       </div>
-      {note && <p className="text-xs leading-relaxed text-muted-foreground">{note}</p>}
+      {note && <p className="text-sm leading-relaxed text-foreground/90">{note}</p>}
     </div>
   );
 }
@@ -288,9 +288,9 @@ function anchorText(d: Dimension, score: number) {
   return `Partly: ${d.anchors[above]}`;
 }
 
-// A built-in shows its rubric text (the anchor for the score, or what it measures); a campaign's own dimension
-// has only its name.
-function DimensionRow({ d, score }: { d: ScoredDimension; score?: number }) {
+// The remark (what the candidate did) comes first; a built-in then shows its rubric text (the anchor for the
+// score, or what it measures) as the reference. A campaign's own dimension has no rubric text.
+function DimensionRow({ d, score, remark }: { d: ScoredDimension; score?: number; remark?: string }) {
   const reduce = useReducedMotion();
   const has = typeof score === 'number';
   return (
@@ -317,6 +317,7 @@ function DimensionRow({ d, score }: { d: ScoredDimension; score?: number }) {
           transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1], delay: 0.1 }}
         />
       </div>
+      {remark && <p className="pt-1 text-sm leading-relaxed text-foreground/90">{remark}</p>}
       {d.builtin && <p className="text-xs leading-relaxed text-muted-foreground">{has ? anchorText(d.builtin, Math.round(score)) : d.builtin.measures}</p>}
     </div>
   );

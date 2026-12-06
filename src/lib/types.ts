@@ -92,6 +92,8 @@ export type Evaluation = {
   // 1–5 per dimension, by key: a built-in DimensionId, or a campaign's own dimension (custom_ + 8 hex) that
   // src/lib/rubric.ts doesn't know; the report's `rubric` names those.
   scores: Partial<Record<string, number>>;
+  // 2–3 sentences per scored key on what the candidate did; missing on reports written before remarks.
+  remarks?: Partial<Record<string, string>>;
   secretHygieneNote: string;
   isolationNote: string;
   // Pointers into the sessions, never prompt text: recruiters see the analysis, not the prompts.
