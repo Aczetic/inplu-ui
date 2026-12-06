@@ -135,7 +135,8 @@ function InviteForm({
   // another tab shows up without a reload. The newer of the two lists wins.
   const { campaigns: loadedCampaigns, loading: campaignsLoading, loadedAt } = useCampaigns();
   const [fetched, setFetched] = useState<{ at: number; list: Campaign[] } | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+  const [refresh, setRefresh] = useState<'idle' | 'checking' | 'failed'>('idle');
+  const refreshing = refresh === 'checking';
   const campaigns = fetched && fetched.at > loadedAt ? fetched.list : loadedCampaigns;
   // Only campaigns that take new candidates (not expired, past their end date or full: src/lib/campaign.ts) and
   // where this account may invite (editor or above: src/lib/account.ts).
@@ -144,12 +145,14 @@ function InviteForm({
 
   function onPickerOpen(open: boolean) {
     if (!open) return;
-    setRefreshing(true);
+    setRefresh('checking');
     api
       .listCampaigns()
-      .then((list) => setFetched({ at: Date.now(), list }))
-      .catch(() => toast.error('Your campaigns couldn’t be refreshed. Showing the last list.'))
-      .finally(() => setRefreshing(false));
+      .then((list) => {
+        setFetched({ at: Date.now(), list });
+        setRefresh('idle');
+      })
+      .catch(() => setRefresh('failed'));
   }
 
   const [dragging, setDragging] = useState(false);
@@ -311,20 +314,25 @@ function InviteForm({
             <SelectTrigger id="invite-campaign" className="w-full min-w-0">
               <SelectValue placeholder={campaignsLoading ? 'Loading campaigns' : 'Choose a campaign'} />
             </SelectTrigger>
-            <SelectContent>
-              {refreshing && (
-                <div className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground" role="status">
-                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
-                  Checking for new campaigns
-                </div>
-              )}
-              {!refreshing && LIVE_DATA && openCampaigns.length === 0 && <p className="px-2 py-1.5 text-xs text-muted-foreground">No open campaigns.</p>}
+            {/* Opens below the trigger (popper), and the refresh status is a fixed row under the items that
+                never comes and goes: rows moving under the pointer while it opens made the release pick a campaign. */}
+            <SelectContent position="popper">
               {!LIVE_DATA && <SelectItem value={NO_CAMPAIGN}>No campaign</SelectItem>}
               {openCampaigns.map((c) => (
                 <SelectItem key={c.id} value={c.id}>
                   <span className="truncate">{c.name}</span>
                 </SelectItem>
               ))}
+              <div className="flex min-h-7 items-center gap-2 px-2 text-xs text-muted-foreground" role="status">
+                {refreshing && <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden />}
+                {refreshing
+                  ? 'Checking for new campaigns'
+                  : refresh === 'failed'
+                    ? 'Couldn’t check for new campaigns. Showing the last list.'
+                    : LIVE_DATA && openCampaigns.length === 0
+                      ? 'No open campaigns.'
+                      : 'Up to date.'}
+              </div>
             </SelectContent>
           </Select>
           {!campaignsLoading && !refreshing && openCampaigns.length === 0 && (LIVE_DATA || campaigns.length > 0) && (

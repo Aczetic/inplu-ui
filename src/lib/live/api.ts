@@ -398,7 +398,7 @@ export async function getPublicInvite(code: string): Promise<PublicInvite | null
   const data = await res.json().catch(() => null);
   if (res.ok && data && INVITE_STATUSES.includes(data.status)) {
     const text = (v: unknown) => (typeof v === 'string' && v ? v : null);
-    return { role: text(data.role), candidateName: text(data.candidateName), status: data.status };
+    return { role: text(data.role), candidateName: text(data.candidateName), status: data.status, company: text(data.company), candidateText: text(data.candidateText) };
   }
   throw new ApiError(res.ok ? 500 : res.status, typeof data?.message === 'string' ? data.message : 'Something went wrong. Try again.');
 }

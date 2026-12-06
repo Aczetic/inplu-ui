@@ -526,7 +526,15 @@ export async function getPublicInvite(code: string): Promise<PublicInvite | null
   tick();
   const inv = findInviteByCode(code.trim().toUpperCase());
   if (!inv) return null;
-  return { role: inv.role || null, candidateName: inv.candidateName, status: inv.status };
+  // Like the backend: the campaign's company (the owner's; the demo account here) and message, null outside one.
+  const campaign = inv.campaignId ? findCampaign(inv.campaignId) : undefined;
+  return {
+    role: inv.role || null,
+    candidateName: inv.candidateName,
+    status: inv.status,
+    company: campaign ? ME.company || null : null,
+    candidateText: campaign?.candidateText || null,
+  };
 }
 
 // POST /v0/invites/:code/name: sets the name, or changes it, while the invite is open. 400 bad name, 404 unknown

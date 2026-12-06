@@ -175,8 +175,9 @@ export type PublicCampaign = { role: string; company: string | null; candidateTe
 export type ApplyResult = { ok: true; alreadyInvited: boolean; alreadyUsed: boolean; retryAfterSeconds?: number };
 
 // GET /v0/invites/:code (public; through /api/invite with live data), as the downloads page gets it: only
-// what it needs to decide whether to ask the candidate's name first. candidateName is null until given.
-export type PublicInvite = { role: string | null; candidateName: string | null; status: InviteStatus };
+// what it needs: whether to ask the candidate's name first (candidateName is null until given), and the
+// campaign's company and message for candidates (both null outside a campaign; candidateText also when empty).
+export type PublicInvite = { role: string | null; candidateName: string | null; status: InviteStatus; company: string | null; candidateText: string | null };
 
 // A campaign: one job opening, with its own careers-page link and the rubric dimensions it is scored on.
 // The account that created it is its owner; people it is shared with get the role chosen when sharing

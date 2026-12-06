@@ -83,7 +83,8 @@ export const api = {
 
   // The downloads page (/start/claude-code?code=), public. With live data both go through our route handlers
   // (/api/invite, /api/invite/name).
-  // GET /v0/invites/:code: the role, name (null until given) and status; null for an unknown code.
+  // GET /v0/invites/:code: the role, name (null until given), status, and the campaign's company and message for
+  // candidates (null outside a campaign); null for an unknown code.
   getPublicInvite: (code: string): Promise<PublicInvite | null> => source.getPublicInvite(code),
   // POST /v0/invites/:code/name { name }: sets the candidate's name. 400 bad name, 404 unknown code,
   // 409 the invite is completed, expired or revoked, 429 too many tries.

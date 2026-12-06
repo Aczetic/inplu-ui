@@ -12,7 +12,10 @@
 // Once a code is known, the page looks up its invite (api.getPublicInvite; live: /api/invite). An open invite
 // without a name asks "Your name" first (name-step.tsx) and shows the steps after it. If the lookup fails, the
 // steps show anyway: the name is nice to have, not a reason to block the candidate.
-import { Download, ExternalLink, MessageSquarePlus, Puzzle, Terminal } from 'lucide-react';
+// The campaign's message for candidates (its company, role and text) sits at the top (CampaignMessage): from
+// the invite lookup once a code is known, so candidates who come from the invite email see it too, otherwise
+// from the ?c= campaign lookup.
+import { Building2, Download, ExternalLink, MessageSquarePlus, Puzzle, Terminal } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useId, useState } from 'react';
 import { ApplyForm, Sent, type Applicant } from '@/components/marketing/apply-form';
@@ -27,7 +30,7 @@ import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
 import { api } from '@/lib/api';
 import { installCommands, PLUGIN } from '@/lib/brand';
-import type { ClosedReason } from '@/lib/types';
+import type { ClosedReason, PublicCampaign, PublicInvite } from '@/lib/types';
 import { CANDIDATE_CLOSED_TEXT } from '@/lib/wording';
 
 const CLAUDE_CODE_SETUP_URL = 'https://code.claude.com/docs/en/setup';
@@ -50,29 +53,32 @@ export function StartFlowFallback() {
 // candidates (and why). 'checking' until the lookup answers; if it fails, the form shows: the apply answer still says.
 type CampaignState = 'checking' | 'open' | 'gone' | ClosedReason;
 
-function useCampaignState(campaignId: string | null): [CampaignState, (next: CampaignState) => void] {
-  const [state, setState] = useState<{ id: string; state: CampaignState } | null>(null);
+// Also returns the campaign itself (null until found), for its message.
+function useCampaignState(campaignId: string | null): [CampaignState, (next: CampaignState) => void, PublicCampaign | null] {
+  const [state, setState] = useState<{ id: string; state: CampaignState; campaign: PublicCampaign | null } | null>(null);
   useEffect(() => {
     if (!campaignId) return;
     let current = true;
     api
       .getPublicCampaign(campaignId)
-      .then((c) => current && setState({ id: campaignId, state: !c ? 'gone' : c.open ? 'open' : (c.reason ?? 'closed') }))
-      .catch(() => current && setState({ id: campaignId, state: 'open' }));
+      .then((c) => current && setState({ id: campaignId, state: !c ? 'gone' : c.open ? 'open' : (c.reason ?? 'closed'), campaign: c }))
+      .catch(() => current && setState({ id: campaignId, state: 'open', campaign: null }));
     return () => {
       current = false;
     };
   }, [campaignId]);
-  const value: CampaignState = !campaignId ? 'open' : state && state.id === campaignId ? state.state : 'checking';
-  return [value, (next) => campaignId && setState({ id: campaignId, state: next })];
+  const found = state && state.id === campaignId ? state : null;
+  const value: CampaignState = !campaignId ? 'open' : found ? found.state : 'checking';
+  return [value, (next) => campaignId && setState({ id: campaignId, state: next, campaign: found?.campaign ?? null }), found?.campaign ?? null];
 }
 
 // Whether to ask the candidate's name for this code: 'ask' for an open invite without one, 'done' otherwise
 // (named, closed, unknown, or the lookup failed). Until the answer for the current code is back: checking.
 type NameState = 'checking' | 'ask' | 'done';
 
-function useNameState(code: string | null): [NameState, () => void] {
-  const [answer, setAnswer] = useState<{ code: string; state: NameState } | null>(null);
+// Also returns the invite itself (null until looked up, or when unknown or the lookup failed), for its message.
+function useNameState(code: string | null): [NameState, () => void, PublicInvite | null] {
+  const [answer, setAnswer] = useState<{ code: string; state: NameState; invite: PublicInvite | null } | null>(null);
   useEffect(() => {
     if (!code) return;
     let current = true;
@@ -80,27 +86,30 @@ function useNameState(code: string | null): [NameState, () => void] {
       .getPublicInvite(code)
       .then((invite) => {
         const open = invite && (invite.status === 'pending' || invite.status === 'accepted');
-        if (current) setAnswer({ code, state: open && !invite.candidateName ? 'ask' : 'done' });
+        if (current) setAnswer({ code, state: open && !invite.candidateName ? 'ask' : 'done', invite });
       })
-      .catch(() => current && setAnswer({ code, state: 'done' }));
+      .catch(() => current && setAnswer({ code, state: 'done', invite: null }));
     return () => {
       current = false;
     };
   }, [code]);
-  const state: NameState = !code ? 'done' : answer?.code === code ? answer.state : 'checking';
-  return [state, () => code && setAnswer({ code, state: 'done' })];
+  const found = answer?.code === code ? answer : null;
+  const state: NameState = !code ? 'done' : found ? found.state : 'checking';
+  return [state, () => code && setAnswer({ code, state: 'done', invite: found?.invite ?? null }), found?.invite ?? null];
 }
 
 function StartFlow({ urlCode, campaignId, pending = false }: { urlCode: string | null; campaignId: string | null; pending?: boolean }) {
   const [code, setCode] = useState<string | null>(() => normalizeInviteCode(urlCode));
   const [editing, setEditing] = useState(false);
   const [haveCode, setHaveCode] = useState(false); // "I have a code" was clicked
-  const [campaign, setCampaign] = useCampaignState(pending ? null : campaignId);
+  const [campaign, setCampaign, campaignInfo] = useCampaignState(pending ? null : campaignId);
   const [sent, setSent] = useState<{ email: string; again: boolean } | null>(null);
   const [last, setLast] = useState<Applicant>({ name: '', email: '' }); // kept for "Use a different email"
   const [marketplaceCommand, installCommand] = installCommands(code ?? INVITE_CODE_PLACEHOLDER);
   const askByEmail = Boolean(campaignId) && campaign === 'open';
-  const [nameState, nameDone] = useNameState(pending ? null : code);
+  const [nameState, nameDone, invite] = useNameState(pending ? null : code);
+  // The message: the invite's campaign once a code is looked up; otherwise (no code, or the lookup failed) the ?c= one.
+  const message = code && invite ? invite : campaignInfo;
 
   function accept(next: string) {
     setCode(next);
@@ -113,6 +122,8 @@ function StartFlow({ urlCode, campaignId, pending = false }: { urlCode: string |
 
   return (
     <div className="space-y-14">
+      {message?.candidateText && <CampaignMessage company={message.company} role={message.role} text={message.candidateText} />}
+
       <Reveal>
         <section aria-labelledby="code-title">
           <h2 id="code-title" className="text-sm font-medium">
@@ -243,6 +254,28 @@ function StartFlow({ urlCode, campaignId, pending = false }: { urlCode: string |
         </section>
       )}
     </div>
+  );
+}
+
+// The campaign's message for candidates, as the recruiter wrote it (line breaks kept).
+function CampaignMessage({ company, role, text }: { company: string | null; role: string | null; text: string }) {
+  return (
+    <Reveal>
+      <section aria-labelledby="message-title" className="rounded-2xl border bg-card p-5 sm:p-6">
+        <div className="flex items-center gap-4">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl border bg-background">
+            <Building2 aria-hidden className="size-[18px]" />
+          </span>
+          <div className="min-w-0">
+            <h2 id="message-title" className="font-medium break-words">
+              From {company ?? 'the hiring team'}
+            </h2>
+            {role && <p className="text-sm break-words text-muted-foreground">{role}</p>}
+          </div>
+        </div>
+        <p className="mt-4 text-[15px] leading-relaxed break-words whitespace-pre-line text-pretty">{text}</p>
+      </section>
+    </Reveal>
   );
 }
 
