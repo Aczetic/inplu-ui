@@ -3,7 +3,8 @@
 // Add a dimension to the account's rubric library, or edit one of its own (eval-backend docs/ACCOUNTS.md "Rubric
 // library per account"; used by the Rubric page, src/components/dashboard/rubric-view.tsx): a title, how to measure
 // it and optional descriptions of 1, 3 and 5. No weight: weights belong to a campaign (picked dimensions of the
-// account's own start at 1). Rules: src/lib/dimensions.ts, checked before anything is sent.
+// account's own start at 1). Rules: src/lib/dimensions.ts, checked before anything is sent. It also edits a built-in's
+// text ("Editing built-in dimensions": PATCH /admin/rubric/builtin/:key), where 1, 3 and 5 are required.
 //
 // "Enhance with AI" sends the current title and description to POST /admin/rubric/enhance and shows the answer
 // next to the form. "Use suggestion" copies it into the fields (still editable); "Keep mine" puts it away. Nothing
@@ -43,7 +44,7 @@ export function DimensionForm({
   onSaved,
   onCancel,
 }: {
-  editing?: LibraryDimension & { id: string }; // one of the account's own to edit; adding a new one without it
+  editing?: LibraryDimension; // a built-in or one of the account's own to edit; adding a new one without it
   onSaved: (saved: LibraryDimension) => void;
   onCancel: () => void;
 }) {
@@ -56,7 +57,8 @@ export function DimensionForm({
   const [enhanceError, setEnhanceError] = useState<string | null>(null);
   const [used, setUsed] = useState(false); // the suggestion was just copied into the form
 
-  const idPrefix = editing ? `dimension-${editing.id}` : 'new-dimension';
+  const idPrefix = editing ? `dimension-${editing.id ?? editing.key}` : 'new-dimension';
+  const builtin = editing?.builtin === true; // built-ins always describe 1, 3 and 5
   const invalid = (field: DimensionField) => problem?.field === field;
 
   function change(next: Partial<DimensionDraft>) {
@@ -105,6 +107,11 @@ export function DimensionForm({
       return;
     }
     const { dimension } = read;
+    if (builtin && !dimension.anchors) {
+      setProblem({ field: 'anchors', message: 'Describe 1, 3 and 5: built-in dimensions always have them.' });
+      document.getElementById(`${idPrefix}-anchor-1`)?.focus();
+      return;
+    }
     setSaving(true);
     try {
       if (editing) {
@@ -117,7 +124,9 @@ export function DimensionForm({
           onCancel();
           return;
         }
-        const saved = await api.updateLibraryDimension(editing.id, update);
+        const saved = builtin
+          ? await api.updateBuiltinDimension(editing.key, { ...update, anchors: update.anchors ?? undefined })
+          : await api.updateLibraryDimension(editing.id!, update);
         toast.success('Dimension saved', { description: `Campaigns that pick “${saved.name}” from now on get this text.` });
         onSaved(saved);
       } else {
@@ -197,10 +206,10 @@ export function DimensionForm({
 
           <fieldset className="order-4 space-y-2" aria-describedby={`${idPrefix}-levels-help`}>
             <legend className="text-sm font-medium">
-              What 1, 3 and 5 look like <span className="font-normal text-muted-foreground">(optional)</span>
+              What 1, 3 and 5 look like {!builtin && <span className="font-normal text-muted-foreground">(optional)</span>}
             </legend>
             <p id={`${idPrefix}-levels-help`} className="text-xs text-muted-foreground">
-              Fill in all three or none. Without them the evaluation uses a general 1 to 5 scale.
+              {builtin ? 'Fill in all three: built-in dimensions always describe each level.' : 'Fill in all three or none. Without them the evaluation uses a general 1 to 5 scale.'}
             </p>
             <div className="grid gap-2 sm:grid-cols-3">
               {LEVELS.map((level) => (

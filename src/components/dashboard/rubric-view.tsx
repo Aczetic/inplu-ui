@@ -1,11 +1,12 @@
 'use client';
 
 // The Rubric page: the account's rubric library (eval-backend docs/ACCOUNTS.md "Rubric library per account"), which
-// campaigns pick from. The ten built-ins (text fixed, from src/lib/rubric.ts, with their 1/3/5 cards), then the
-// account's own dimensions (GET /admin/rubric) with Add, Edit (src/components/campaigns/dimension-form.tsx, with
-// Enhance with AI) and Delete (after a confirmation). Campaigns copy what they pick, so a change here applies only to
-// campaigns created or added to afterwards. Then the two computed checks, which aren't scored.
-import { AlertTriangle, ChevronsDownUp, ChevronsUpDown, Gauge, Info, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
+// campaigns pick from (GET /admin/rubric). The ten built-ins with their 1/3/5 cards, each with Edit and, once edited,
+// an "Edited" badge and Reset to default (after a confirmation; eval-backend docs/ACCOUNTS.md "Editing built-in
+// dimensions"); then the account's own dimensions with Add, Edit and Delete (after a confirmation). Both forms are
+// src/components/campaigns/dimension-form.tsx, with Enhance with AI. Campaigns copy what they pick, so a change here
+// applies only to campaigns created or added to afterwards. Then the two computed checks, which aren't scored.
+import { AlertTriangle, ChevronsDownUp, ChevronsUpDown, Gauge, Info, Loader2, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
@@ -32,6 +33,17 @@ const VALUE_TONE: Record<string, Tone> = { green: 'green', amber: 'amber', red: 
 export function RubricView() {
   const [open, setOpen] = useState<string[]>([]);
   const allOpen = open.length === DIMENSIONS.length;
+  const libraryState = useLibrary();
+  const { library, setLibrary, loading } = libraryState;
+  const [editingBuiltin, setEditingBuiltin] = useState<string | null>(null); // the built-in id whose form is open
+  const [resetting, setResetting] = useState<LibraryDimension | null>(null);
+  // The account's text for each built-in (edited or default); the rubric's own text until the library has loaded.
+  const builtinText = (id: string) => library.find((row) => row.builtin && row.key === id);
+
+  function savedBuiltin(d: LibraryDimension) {
+    setLibrary((prev) => prev.map((row) => (row.builtin && row.key === d.key ? d : row)));
+    setEditingBuiltin(null);
+  }
 
   return (
     <FadeIn className="space-y-6">
@@ -82,9 +94,12 @@ export function RubricView() {
         </div>
       </Panel>
 
-      <div className="space-y-1">
-        <h2 className="text-base font-semibold tracking-tight">Built-in dimensions</h2>
-        <p className="text-sm text-muted-foreground">Always in your library. Their text is fixed.</p>
+      <div className="space-y-2">
+        <div className="space-y-1">
+          <h2 className="text-base font-semibold tracking-tight">Built-in dimensions</h2>
+          <p className="text-sm text-muted-foreground">Always in your library. Edit their text to fit how you hire; Reset to default brings back the original.</p>
+        </div>
+        <ChangesNote />
       </div>
 
       <Accordion type="multiple" value={open} onValueChange={setOpen} className="space-y-6">
@@ -100,29 +115,69 @@ export function RubricView() {
                 <p className="text-sm text-muted-foreground">{CATEGORIES[c].description}</p>
               </div>
               <div className="rounded-xl border bg-card">
-                {dims.map((d) => (
-                  <AccordionItem key={d.id} value={d.id} className="px-4">
-                    <AccordionTrigger className="gap-3 py-3.5 hover:no-underline">
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-medium">{d.name}</span>
-                        <span className="block text-sm font-normal text-muted-foreground">{d.measures}</span>
-                      </span>
-                      <span className="shrink-0 rounded-md border px-1.5 py-0.5 text-xs font-normal text-muted-foreground tabular-nums" title={`Weight ${d.weight} of ${totalWeight}`}>
-                        Weight {d.weight}
-                      </span>
-                    </AccordionTrigger>
-                    <AccordionContent>
-                      <AnchorCards anchors={d.anchors} className="pb-1" />
-                    </AccordionContent>
-                  </AccordionItem>
-                ))}
+                {dims.map((d) => {
+                  const own = builtinText(d.id);
+                  const text = own ?? { name: d.name, measures: d.measures, anchors: d.anchors, edited: false };
+                  return (
+                    <AccordionItem key={d.id} value={d.id} className="px-4">
+                      <AccordionTrigger className="gap-3 py-3.5 hover:no-underline">
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-2 text-sm font-medium break-words">
+                            {text.name}
+                            {text.edited && <StatusBadge tone="blue">Edited</StatusBadge>}
+                          </span>
+                          <span className="block text-sm font-normal break-words whitespace-pre-line text-muted-foreground">{text.measures}</span>
+                        </span>
+                        <span className="shrink-0 rounded-md border px-1.5 py-0.5 text-xs font-normal text-muted-foreground tabular-nums" title={`Weight ${d.weight} of ${totalWeight}`}>
+                          Weight {d.weight}
+                        </span>
+                      </AccordionTrigger>
+                      <AccordionContent>
+                        {editingBuiltin === d.id && own ? (
+                          <div className="space-y-3 pb-1">
+                            <h3 className="text-sm font-medium break-words">Edit “{own.name}”</h3>
+                            <DimensionForm editing={own} onSaved={savedBuiltin} onCancel={() => setEditingBuiltin(null)} />
+                          </div>
+                        ) : (
+                          <div className="space-y-3 pb-1">
+                            {text.anchors && <AnchorCards anchors={text.anchors} />}
+                            <div className="flex flex-wrap items-center gap-1">
+                              <Button size="xs" variant="outline" onClick={() => setEditingBuiltin(d.id)} disabled={!own || loading || editingBuiltin !== null} aria-label={`Edit ${text.name}`}>
+                                <Pencil aria-hidden />
+                                Edit
+                              </Button>
+                              {own?.edited && (
+                                <Button size="xs" variant="ghost" onClick={() => setResetting(own)} aria-label={`Reset ${text.name} to default`}>
+                                  <RotateCcw aria-hidden />
+                                  Reset to default
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </AccordionContent>
+                    </AccordionItem>
+                  );
+                })}
               </div>
             </section>
           );
         })}
       </Accordion>
 
-      <OwnDimensions />
+      <ResetDialog
+        dimension={resetting}
+        onClose={() => setResetting(null)}
+        onReset={(key) => {
+          const d = DIMENSIONS.find((row) => row.id === key)!;
+          setLibrary((prev) =>
+            prev.map((row) => (row.builtin && row.key === key ? { ...row, name: d.name, measures: d.measures, anchors: { ...d.anchors }, edited: false } : row)),
+          );
+          setResetting(null);
+        }}
+      />
+
+      <OwnDimensions {...libraryState} />
 
       <section aria-labelledby="computed" className="space-y-2">
         <div className="flex flex-wrap items-baseline gap-x-2">
@@ -161,9 +216,18 @@ export function RubricView() {
   );
 }
 
+// Campaigns copy what they pick, so nothing here reaches a campaign that already has the dimension.
+function ChangesNote() {
+  return (
+    <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
+      <Info className="mt-px size-3.5 shrink-0" aria-hidden />
+      Changes here apply to campaigns created or added to afterwards, not to existing ones: a campaign keeps its own copy of each dimension, and reports keep the rubric they were scored with.
+    </p>
+  );
+}
+
 // The account's own dimensions: one form open at a time (adding, or editing one), and a confirmation before deleting.
-function OwnDimensions() {
-  const { library, setLibrary, loading, error, reload } = useLibrary();
+function OwnDimensions({ library, setLibrary, loading, error, reload }: ReturnType<typeof useLibrary>) {
   const [form, setForm] = useState<'add' | string | null>(null); // 'add', the id of the one being edited, or none
   const [deleting, setDeleting] = useState<(LibraryDimension & { id: string }) | null>(null);
   const own = library.filter((d): d is LibraryDimension & { id: string } => !d.builtin && typeof d.id === 'string');
@@ -191,10 +255,7 @@ function OwnDimensions() {
           Add dimension
         </Button>
       </div>
-      <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
-        <Info className="mt-px size-3.5 shrink-0" aria-hidden />
-        Changes here apply to campaigns created or added to afterwards, not to existing ones: a campaign keeps its own copy of each dimension, and reports keep the rubric they were scored with.
-      </p>
+      <ChangesNote />
       {atMax && <p className="text-xs text-muted-foreground">Your library is full. Delete a dimension to add another.</p>}
 
       <div className="rounded-xl border bg-card">
@@ -319,6 +380,64 @@ function DeleteDialog({ dimension, onClose, onDeleted }: { dimension: (LibraryDi
           <Button variant="destructive" onClick={remove} disabled={busy}>
             {busy && <Loader2 className="animate-spin" aria-hidden />}
             Delete
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// Confirm before putting a built-in back to its default text. A refusal is shown in the dialog.
+function ResetDialog({ dimension, onClose, onReset }: { dimension: LibraryDimension | null; onClose: () => void; onReset: (key: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+
+  async function reset() {
+    if (!dimension) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await api.resetBuiltinDimension(dimension.key);
+      toast.success('Back to the default text', { description: 'Campaigns that pick it from now on get the original text. Existing campaigns keep theirs.' });
+      onReset(dimension.key);
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : 'It wasn’t reset. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog
+      open={dimension !== null}
+      onOpenChange={(open) => {
+        if (!open && !busy) {
+          setProblem(null);
+          onClose();
+        }
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="break-words">Reset “{dimension?.name}” to default?</DialogTitle>
+          <DialogDescription>
+            Your text for this built-in dimension is replaced by the original. Campaigns that already use it keep their copy, and their reports keep their scores.
+          </DialogDescription>
+        </DialogHeader>
+        {problem && (
+          <p role="alert" className="text-sm text-danger">
+            {problem}
+          </p>
+        )}
+        <DialogFooter>
+          <DialogClose asChild>
+            <Button variant="outline" disabled={busy}>
+              Cancel
+            </Button>
+          </DialogClose>
+          <Button onClick={reset} disabled={busy}>
+            {busy && <Loader2 className="animate-spin" aria-hidden />}
+            Reset to default
           </Button>
         </DialogFooter>
       </DialogContent>

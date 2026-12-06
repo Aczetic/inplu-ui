@@ -26,6 +26,7 @@ import type {
   FeedEvent,
   InviteDetail,
   InviteRow,
+  BuiltinDimensionUpdate,
   LibraryDimension,
   LibraryDimensionUpdate,
   NewCampaign,
@@ -128,6 +129,10 @@ export const api = {
   updateLibraryDimension: (id: string, update: LibraryDimensionUpdate): Promise<LibraryDimension> => source.updateLibraryDimension(id, update),
   // DELETE /admin/rubric/dimensions/:id: campaigns that use it keep their copy
   deleteLibraryDimension: (id: string): Promise<{ ok: true }> => source.deleteLibraryDimension(id),
+  // PATCH /admin/rubric/builtin/:key: the account's own text for a built-in (eval-backend docs/ACCOUNTS.md "Editing
+  // built-in dimensions"); DELETE brings back the default. Weights don't change; campaigns copy the text they pick.
+  updateBuiltinDimension: (key: string, update: BuiltinDimensionUpdate): Promise<LibraryDimension> => source.updateBuiltinDimension(key, update),
+  resetBuiltinDimension: (key: string): Promise<{ ok: true }> => source.resetBuiltinDimension(key),
 
   // A campaign's own rubric (eval-backend docs/ACCOUNTS.md "Round 2, phase 3" and "Rubric library per account").
   // Any member reads it; the owner and admins change it (403 otherwise). Reports already written keep the rubric

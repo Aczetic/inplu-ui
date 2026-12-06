@@ -189,13 +189,14 @@ export const customKeys = (ids: readonly string[]): string[] => ids.filter((id) 
 
 // One dimension as a report shows it: its key, name and weight, and the built-in it is (for its category, text
 // and anchors), if it is one.
-export type ScoredDimension = { key: string; name: string; weight: number; builtin?: Dimension };
+// measures and anchors: the text it was scored with, from the report's snapshot (newer reports only).
+export type ScoredDimension = { key: string; name: string; weight: number; builtin?: Dimension; measures?: string; anchors?: RubricEntry['anchors'] };
 
 // The dimensions a report was scored on: from its own `rubric` when it has one (names and weights as they were,
 // custom ones included), otherwise the built-in rubric, limited to the campaign's dimensions when given.
 export function reportDimensions(rubric: RubricEntry[] | undefined, campaignIds?: readonly string[]): ScoredDimension[] {
   if (rubric?.length) {
-    return rubric.map((r) => ({ key: r.key, name: r.name, weight: r.weight, builtin: r.builtin ? dimension(r.key) : undefined }));
+    return rubric.map((r) => ({ key: r.key, name: r.name, weight: r.weight, builtin: r.builtin ? dimension(r.key) : undefined, measures: r.measures, anchors: r.anchors }));
   }
   return chosenDimensions(campaignIds).map((d) => ({ key: d.id, name: d.name, weight: d.weight, builtin: d }));
 }

@@ -32,6 +32,7 @@ import type {
   FeedEvent,
   InviteDetail,
   InviteRow,
+  BuiltinDimensionUpdate,
   LibraryDimension,
   LibraryDimensionUpdate,
   NewCampaign,
@@ -42,7 +43,7 @@ import type {
   ShareRole,
   User,
 } from '../types';
-import { CAMPAIGNS, INVITES, LIBRARY, LOADED_AT, ME, MOCK_IDS, findCampaign, findInvite, findInviteByCode, makeInvite, pushEvent, type MockCampaign, type MockInvite } from './data';
+import { BUILTIN_EDITS, CAMPAIGNS, INVITES, LIBRARY, LOADED_AT, ME, MOCK_IDS, findCampaign, findInvite, findInviteByCode, makeInvite, pushEvent, type MockCampaign, type MockInvite } from './data';
 
 // Errors carry the HTTP status, like a real fetch wrapper would, and for a 409 from apply or POST /admin/invites
 // the reason the campaign takes no new candidates (src/lib/campaign.ts).
@@ -736,7 +737,11 @@ export async function acceptShare(token: string): Promise<{ campaignId: string }
 
 function libraryRows(): LibraryDimension[] {
   return [
-    ...DIMENSIONS.map((d) => ({ key: d.id, name: d.name, measures: d.measures, anchors: { ...d.anchors }, defaultWeight: d.weight, builtin: true })),
+    ...DIMENSIONS.map((d) => {
+      const edit = BUILTIN_EDITS[d.id];
+      const text = edit ?? { name: d.name, measures: d.measures, anchors: d.anchors };
+      return { key: d.id, name: text.name, measures: text.measures, anchors: { ...text.anchors }, defaultWeight: d.weight, builtin: true, edited: Boolean(edit) };
+    }),
     ...LIBRARY.map((d) => ({ id: d.id, key: d.key, name: d.name, measures: d.measures, anchors: d.anchors, defaultWeight: DEFAULT_WEIGHT, builtin: false })),
   ];
 }
@@ -787,6 +792,31 @@ export async function deleteLibraryDimension(id: string): Promise<{ ok: true }> 
   await delay();
   const row = findOwn(id);
   LIBRARY.splice(LIBRARY.indexOf(row), 1);
+  return { ok: true };
+}
+
+// PATCH /admin/rubric/builtin/:key: over the current text (edited or default); anchors can't be cleared.
+export async function updateBuiltinDimension(key: string, update: BuiltinDimensionUpdate): Promise<LibraryDimension> {
+  await delay();
+  const current = libraryRows().find((d) => d.builtin && d.key === key);
+  if (!current) throw new ApiError(404, 'This dimension wasn’t found. Reload the page.');
+  const changes = cleanDimension(update);
+  if ('anchors' in changes && !changes.anchors) throw new ApiError(400, 'Built-in dimensions always describe 1, 3 and 5.');
+  const problem = checkDimension(changes);
+  if (problem) throw new ApiError(400, problem.message);
+  BUILTIN_EDITS[key] = {
+    name: changes.name ?? current.name,
+    measures: changes.measures ?? current.measures,
+    anchors: changes.anchors ?? current.anchors!,
+  };
+  return clone(libraryRows().find((d) => d.key === key) as LibraryDimension);
+}
+
+// DELETE /admin/rubric/builtin/:key: back to the default text.
+export async function resetBuiltinDimension(key: string): Promise<{ ok: true }> {
+  await delay();
+  if (!DIMENSIONS.some((d) => d.id === key)) throw new ApiError(404, 'This dimension wasn’t found. Reload the page.');
+  delete BUILTIN_EDITS[key];
   return { ok: true };
 }
 

@@ -54,12 +54,14 @@ const ALLOWED: Record<Method, RegExp[]> = {
     new RegExp(`^campaigns/${ID}$`), // end date and candidate limit (owner or admin)
     new RegExp(`^campaigns/${UUID}/dimensions/${UUID}$`), // a dimension's weight (owner or admin)
     new RegExp(`^rubric/dimensions/${UUID}$`), // edit one of the account's own library dimensions
+    /^rubric\/builtin\/[a-zA-Z]{1,40}$/, // the account's own text for a built-in dimension (a built-in id)
   ],
   DELETE: [
     new RegExp(`^invites/${UUID}$`), // delete a candidate for good (the campaign's owner or an admin)
     new RegExp(`^campaigns/${UUID}$`), // delete a campaign and everything in it (its owner or an admin)
     new RegExp(`^campaigns/${UUID}/dimensions/${UUID}$`), // remove a dimension from its rubric (owner or admin; at least 3 stay)
     new RegExp(`^rubric/dimensions/${UUID}$`), // delete one of the account's own library dimensions (campaigns keep their copy)
+    /^rubric\/builtin\/[a-zA-Z]{1,40}$/, // reset a built-in dimension to its default text
     new RegExp(`^invites/${UUID}/chat$`), // "New chat": clear the caller's own thread
   ],
 };

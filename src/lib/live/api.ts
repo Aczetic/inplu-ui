@@ -47,6 +47,7 @@ import type {
   InviteRow,
   InviteStatus,
   Isolation,
+  BuiltinDimensionUpdate,
   LibraryDimension,
   LibraryDimensionUpdate,
   NewCampaign,
@@ -589,6 +590,20 @@ export async function updateLibraryDimension(id: string, update: LibraryDimensio
 // DELETE /admin/rubric/dimensions/:id: { ok: true }. Sent without a body (the route handler passes none on).
 export async function deleteLibraryDimension(id: string): Promise<{ ok: true }> {
   await call('DELETE', libraryPath(id), { messages: LIBRARY_MESSAGES });
+  return { ok: true };
+}
+
+// PATCH /admin/rubric/builtin/:key: the built-in with the account's text (edited: true). Anchors can't be cleared.
+export async function updateBuiltinDimension(key: string, update: BuiltinDimensionUpdate): Promise<LibraryDimension> {
+  const changes = cleanDimension(update);
+  const problem = checkDimension(changes);
+  if (problem) throw new ApiError(400, problem.message);
+  return call('PATCH', `rubric/builtin/${encodeURIComponent(key)}`, { body: changes, messages: LIBRARY_MESSAGES });
+}
+
+// DELETE /admin/rubric/builtin/:key: back to the default text. Sent without a body.
+export async function resetBuiltinDimension(key: string): Promise<{ ok: true }> {
+  await call('DELETE', `rubric/builtin/${encodeURIComponent(key)}`, { messages: LIBRARY_MESSAGES });
   return { ok: true };
 }
 

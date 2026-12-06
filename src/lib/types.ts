@@ -106,7 +106,8 @@ export type PathFlag = { transcript: number; turn: number; tool: string; path: s
 
 // The dimensions a report was scored on and their weights at the time (eval-backend docs/ACCOUNTS.md "Round 2,
 // phase 3"). builtin: the key is a src/lib/rubric.ts id; otherwise it is the campaign's own (custom_ + 8 hex).
-export type RubricEntry = { key: string; name: string; weight: number; builtin: boolean };
+// measures and anchors: the text it was scored with (reports from 2026-12-06 on; "Editing built-in dimensions").
+export type RubricEntry = { key: string; name: string; weight: number; builtin: boolean; measures?: string; anchors?: DimensionAnchors | null };
 
 // The stored report (§10.5).
 export type Report = {
@@ -245,7 +246,8 @@ export type DimensionFromLibrary = { key: string; weight?: number };
 // PATCH /admin/campaigns/:id/dimensions/:dimId: only the weight (text is edited in the library).
 export type DimensionWeightUpdate = { weight: number };
 
-// The account's rubric library (GET /admin/rubric): the ten built-ins (text fixed, no id) first in rubric order,
+// The account's rubric library (GET /admin/rubric): the ten built-ins (no id; the account may have edited their text)
+// first in rubric order,
 // then the account's own dimensions oldest first (id: the row id). The library holds no weights: defaultWeight is
 // what a campaign starts a dimension at (the rubric's weight for built-ins, 1 for the account's own).
 export type LibraryDimension = {
@@ -256,7 +258,10 @@ export type LibraryDimension = {
   defaultWeight: number;
   builtin: boolean;
   id?: string; // the account's own only
+  edited?: boolean; // built-ins only: the account changed the text (Reset to default brings back src/lib/rubric.ts's)
 };
+// PATCH /admin/rubric/builtin/:key takes any of these over the current text; built-ins always keep their anchors.
+export type BuiltinDimensionUpdate = { name?: string; measures?: string; anchors?: DimensionAnchors };
 // POST /admin/rubric/dimensions (at most 50 per account). PATCH /admin/rubric/dimensions/:id takes any of these;
 // fields left out keep their value, anchors: null clears them.
 export type NewLibraryDimension = { name: string; measures: string; anchors: DimensionAnchors | null };

@@ -285,17 +285,22 @@ function Check({ name, tone, value, note }: { name: string; tone: Tone; value: s
 }
 
 // The rubric has anchors at 1, 3 and 5; a 2 or a 4 partly meets the level above.
-function anchorText(d: Dimension, score: number) {
-  if (score === 1 || score === 3 || score === 5) return d.anchors[score];
+function anchorText(anchors: Dimension['anchors'], score: number) {
+  if (score === 1 || score === 3 || score === 5) return anchors[score];
   const above = Math.min(5, score + 1) as 3 | 5;
-  return `Partly: ${d.anchors[above]}`;
+  return `Partly: ${anchors[above]}`;
 }
 
-// The remark (what the candidate did) comes first; a built-in then shows its rubric text (the anchor for the
-// score, or what it measures) as the reference. A campaign's own dimension has no rubric text.
+// The remark (what the candidate did) comes first; then the rubric text it was scored with (the anchor for the
+// score, or what it measures) as the reference: the report's snapshot when it has the text (newer reports, which
+// may hold an account's edited built-in or a campaign's own dimension), else the built-in text from src/lib/rubric.ts.
+// An older report's own dimension has no rubric text.
 function DimensionRow({ d, score, remark }: { d: ScoredDimension; score?: number; remark?: string }) {
   const reduce = useReducedMotion();
   const has = typeof score === 'number';
+  const anchors = d.anchors !== undefined ? d.anchors : d.builtin?.anchors;
+  const measures = d.measures ?? d.builtin?.measures;
+  const reference = has && anchors ? anchorText(anchors, Math.round(score)) : measures;
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-3">
@@ -321,7 +326,7 @@ function DimensionRow({ d, score, remark }: { d: ScoredDimension; score?: number
         />
       </div>
       {remark && <p className="pt-1 text-sm leading-relaxed text-foreground/90">{remark}</p>}
-      {d.builtin && <p className="text-xs leading-relaxed text-muted-foreground">{has ? anchorText(d.builtin, Math.round(score)) : d.builtin.measures}</p>}
+      {reference && <p className="text-xs leading-relaxed text-muted-foreground">{reference}</p>}
     </div>
   );
 }

@@ -222,6 +222,10 @@ export const findCampaign = (id: string) => CAMPAIGNS.find((c) => c.id === id);
 // The demo account's own rubric dimensions (eval-backend docs/ACCOUNTS.md "Rubric library per account"), oldest
 // first. The built-ins aren't stored: they come from src/lib/rubric.ts. One is here so the Rubric page and the New
 // campaign form show what an account's own dimension looks like; no campaign uses it yet.
+// The demo account's edits to built-in dimensions (eval-backend docs/ACCOUNTS.md "Editing built-in dimensions"), by
+// built-in id. None at first; Reset to default deletes the entry.
+export const BUILTIN_EDITS: Record<string, { name: string; measures: string; anchors: DimensionAnchors }> = {};
+
 export type MockLibraryDimension = { id: string; key: string; name: string; measures: string; anchors: DimensionAnchors | null; createdAt: string; updatedAt: string };
 export const LIBRARY: MockLibraryDimension[] = [
   {
