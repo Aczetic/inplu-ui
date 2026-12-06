@@ -7,7 +7,7 @@
 // src/components/campaigns/dimension-form.tsx, with Enhance with AI. Campaigns copy what they pick, so a change here
 // applies only to campaigns created or added to afterwards. Then the two computed checks, which aren't scored.
 import { AlertTriangle, ChevronsDownUp, ChevronsUpDown, Gauge, Info, Loader2, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Button } from '@/components/ui/button';
@@ -39,6 +39,7 @@ export function RubricView() {
   const [resetting, setResetting] = useState<LibraryDimension | null>(null);
   // The account's text for each built-in (edited or default); the rubric's own text until the library has loaded.
   const builtinText = (id: string) => library.find((row) => row.builtin && row.key === id);
+  const editingRow = editingBuiltin ? builtinText(editingBuiltin) : undefined;
 
   function savedBuiltin(d: LibraryDimension) {
     setLibrary((prev) => prev.map((row) => (row.builtin && row.key === d.key ? d : row)));
@@ -133,28 +134,21 @@ export function RubricView() {
                         </span>
                       </AccordionTrigger>
                       <AccordionContent>
-                        {editingBuiltin === d.id && own ? (
-                          <div className="space-y-3 pb-1">
-                            <h3 className="text-sm font-medium break-words">Edit “{own.name}”</h3>
-                            <DimensionForm editing={own} onSaved={savedBuiltin} onCancel={() => setEditingBuiltin(null)} />
-                          </div>
-                        ) : (
-                          <div className="space-y-3 pb-1">
-                            {text.anchors && <AnchorCards anchors={text.anchors} />}
-                            <div className="flex flex-wrap items-center gap-1">
-                              <Button size="xs" variant="outline" onClick={() => setEditingBuiltin(d.id)} disabled={!own || loading || editingBuiltin !== null} aria-label={`Edit ${text.name}`}>
-                                <Pencil aria-hidden />
-                                Edit
+                        <div className="space-y-3 pb-1">
+                          {text.anchors && <AnchorCards anchors={text.anchors} />}
+                          <div className="flex flex-wrap items-center gap-1">
+                            <Button size="xs" variant="outline" onClick={() => setEditingBuiltin(d.id)} disabled={!own || loading} aria-label={`Edit ${text.name}`}>
+                              <Pencil aria-hidden />
+                              Edit
+                            </Button>
+                            {own?.edited && (
+                              <Button size="xs" variant="ghost" onClick={() => setResetting(own)} aria-label={`Reset ${text.name} to default`}>
+                                <RotateCcw aria-hidden />
+                                Reset to default
                               </Button>
-                              {own?.edited && (
-                                <Button size="xs" variant="ghost" onClick={() => setResetting(own)} aria-label={`Reset ${text.name} to default`}>
-                                  <RotateCcw aria-hidden />
-                                  Reset to default
-                                </Button>
-                              )}
-                            </div>
+                            )}
                           </div>
-                        )}
+                        </div>
                       </AccordionContent>
                     </AccordionItem>
                   );
@@ -164,6 +158,10 @@ export function RubricView() {
           );
         })}
       </Accordion>
+
+      <FormDialog title={`Edit “${editingRow?.name ?? ''}”`} open={!!editingRow} onClose={() => setEditingBuiltin(null)}>
+        {editingRow && <DimensionForm key={editingRow.key} editing={editingRow} onSaved={savedBuiltin} onCancel={() => setEditingBuiltin(null)} />}
+      </FormDialog>
 
       <ResetDialog
         dimension={resetting}
@@ -232,6 +230,7 @@ function OwnDimensions({ library, setLibrary, loading, error, reload }: ReturnTy
   const [deleting, setDeleting] = useState<(LibraryDimension & { id: string }) | null>(null);
   const own = library.filter((d): d is LibraryDimension & { id: string } => !d.builtin && typeof d.id === 'string');
   const atMax = own.length >= MAX_LIBRARY_DIMENSIONS;
+  const editing = form && form !== 'add' ? own.find((d) => d.id === form) : undefined;
 
   function saved(d: LibraryDimension) {
     setLibrary((prev) => (prev.some((row) => row.id === d.id) ? prev.map((row) => (row.id === d.id ? d : row)) : [...prev, d]));
@@ -259,12 +258,6 @@ function OwnDimensions({ library, setLibrary, loading, error, reload }: ReturnTy
       {atMax && <p className="text-xs text-muted-foreground">Your library is full. Delete a dimension to add another.</p>}
 
       <div className="rounded-xl border bg-card">
-        {form === 'add' && (
-          <div className="space-y-3 border-b p-4">
-            <h3 className="text-sm font-medium">Add a dimension</h3>
-            <DimensionForm onSaved={saved} onCancel={() => setForm(null)} />
-          </div>
-        )}
         {loading ? (
           <div className="space-y-2 p-4">
             {Array.from({ length: 2 }, (_, i) => (
@@ -280,41 +273,38 @@ function OwnDimensions({ library, setLibrary, loading, error, reload }: ReturnTy
             </Button>
           </div>
         ) : own.length === 0 ? (
-          form !== 'add' && <p className="p-4 text-sm text-muted-foreground">You haven&apos;t written any yet. Add one, and campaigns can pick it like a built-in.</p>
+          <p className="p-4 text-sm text-muted-foreground">You haven&apos;t written any yet. Add one, and campaigns can pick it like a built-in.</p>
         ) : (
           <ul className="divide-y">
-            {own.map((d) =>
-              form === d.id ? (
-                <li key={d.id} className="space-y-3 bg-muted/10 p-4">
-                  <h3 className="text-sm font-medium break-words">Edit “{d.name}”</h3>
-                  <DimensionForm editing={d} onSaved={saved} onCancel={() => setForm(null)} />
-                </li>
-              ) : (
-                <li key={d.id} className="space-y-2 px-4 py-3.5">
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-                    <div className="min-w-0 flex-1">
-                      <h3 className="text-sm font-medium break-words">{d.name}</h3>
-                      <p className="mt-0.5 text-sm break-words whitespace-pre-line text-muted-foreground">{d.measures}</p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <span className="mr-1 rounded-md border px-1.5 py-0.5 text-xs text-muted-foreground tabular-nums">Weight {d.defaultWeight}</span>
-                      <Button size="xs" variant="ghost" onClick={() => setForm(d.id)} disabled={form !== null} aria-label={`Edit ${d.name}`}>
-                        <Pencil aria-hidden />
-                        Edit
-                      </Button>
-                      <Button size="xs" variant="ghost" onClick={() => setDeleting(d)} aria-label={`Delete ${d.name}`}>
-                        <Trash2 aria-hidden />
-                        Delete
-                      </Button>
-                    </div>
+            {own.map((d) => (
+              <li key={d.id} className="space-y-2 px-4 py-3.5">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-sm font-medium break-words">{d.name}</h3>
+                    <p className="mt-0.5 text-sm break-words whitespace-pre-line text-muted-foreground">{d.measures}</p>
                   </div>
-                  <AnchorsToggle anchors={d.anchors} />
-                </li>
-              ),
-            )}
+                  <div className="flex shrink-0 items-center gap-1">
+                    <span className="mr-1 rounded-md border px-1.5 py-0.5 text-xs text-muted-foreground tabular-nums">Weight {d.defaultWeight}</span>
+                    <Button size="xs" variant="ghost" onClick={() => setForm(d.id)} aria-label={`Edit ${d.name}`}>
+                      <Pencil aria-hidden />
+                      Edit
+                    </Button>
+                    <Button size="xs" variant="ghost" onClick={() => setDeleting(d)} aria-label={`Delete ${d.name}`}>
+                      <Trash2 aria-hidden />
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+                <AnchorsToggle anchors={d.anchors} />
+              </li>
+            ))}
           </ul>
         )}
       </div>
+
+      <FormDialog title={editing ? `Edit “${editing.name}”` : 'Add a dimension'} open={form === 'add' || !!editing} onClose={() => setForm(null)}>
+        {editing ? <DimensionForm key={editing.id} editing={editing} onSaved={saved} onCancel={() => setForm(null)} /> : form === 'add' && <DimensionForm onSaved={saved} onCancel={() => setForm(null)} />}
+      </FormDialog>
 
       <DeleteDialog
         dimension={deleting}
@@ -330,6 +320,21 @@ function OwnDimensions({ library, setLibrary, loading, error, reload }: ReturnTy
 }
 
 // Confirm before deleting. A refusal (404: already gone) is shown in the dialog.
+// The add and edit form, in a dialog so the list stays where it is behind it. Wide enough for the AI
+// suggestion beside the form; scrolls inside when the form is taller than the screen.
+function FormDialog({ title, open, onClose, children }: { title: string; open: boolean; onClose: () => void; children: ReactNode }) {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-4xl">
+        <DialogHeader>
+          <DialogTitle className="break-words">{title}</DialogTitle>
+        </DialogHeader>
+        {children}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function DeleteDialog({ dimension, onClose, onDeleted }: { dimension: (LibraryDimension & { id: string }) | null; onClose: () => void; onDeleted: (id: string) => void }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
