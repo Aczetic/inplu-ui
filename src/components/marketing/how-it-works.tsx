@@ -24,7 +24,7 @@ const STEP_MS = 6000;
 const MIN_SCENE_MS = 900;
 // Desktop: scrolling is this much of normal speed while the steps span the middle of the window, so each
 // step gets a little more time on screen. It returns to normal once the steps' bottom passes the middle.
-const SLOW_SCROLL = 0.55;
+const SLOW_SCROLL = 0.3;
 const DESKTOP = '(min-width: 1024px)';
 
 // True on desktop widths (the scroll-driven layout). The server render assumes phones.
