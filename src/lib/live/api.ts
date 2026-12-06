@@ -7,15 +7,23 @@
 // - list rows' report has null verdicts until done, and `scores` instead of `overall`.
 // - GET /admin/invites/:id has no openedAt, acceptedAt or lastActivityAt; they come from the list row.
 // - campaignId is null outside a campaign; the UI leaves it out instead.
+// - decision and decidedAt, and the account's settings, may be missing from a backend that predates them;
+//   they become null (and the backend's defaults for the settings).
 // Campaigns already have the UI's shape, including `access` (owner or viewer).
 
+import { checkAccountUpdate } from '../account';
 import { EMAIL_NOT_SENT } from '../auth';
 import { ApiError } from '../mock/api';
 import { overallScore, type DimensionId } from '../rubric';
 import type {
+  AccountUpdate,
   ActivityEvent,
   Campaign,
   CampaignStatus,
+  CandidateState,
+  CandidateStatus,
+  Decision,
+  DecisionResult,
   FeedEvent,
   InviteDetail,
   InviteRow,
@@ -43,11 +51,11 @@ const STATUS_TEXT: Record<number, string> = {
   500: 'The server had a problem. Try again.',
 };
 
-async function call<T>(method: 'GET' | 'POST', path: string, options: { body?: unknown; messages?: Record<number, string> } = {}): Promise<T> {
+async function call<T>(method: 'GET' | 'POST' | 'PATCH', path: string, options: { body?: unknown; messages?: Record<number, string> } = {}): Promise<T> {
   const res = await fetch(`/api/admin/${path}`, {
     method,
-    // Always JSON on a POST, even without a body: the route handler refuses anything else.
-    headers: method === 'POST' ? { 'Content-Type': 'application/json' } : undefined,
+    // Always JSON on a POST or PATCH, even without a body: the route handler refuses anything else.
+    headers: method === 'GET' ? undefined : { 'Content-Type': 'application/json' },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     cache: 'no-store',
   });
@@ -78,7 +86,9 @@ async function callOrNull<T>(path: string): Promise<T | null> {
 // Backend shapes, where they differ from src/lib/types.ts
 // ---------------------------------------------------------------------------------------------
 
-type BackendInviteRow = Omit<InviteRow, 'candidateEmail' | 'role' | 'report' | 'campaignId'> & {
+type BackendDecision = { decision?: Decision | null; decidedAt?: string | null };
+
+type BackendInviteRow = Omit<InviteRow, 'candidateEmail' | 'role' | 'report' | 'campaignId' | 'decision' | 'decidedAt'> & BackendDecision & {
   candidateEmail: string | null;
   role: string | null;
   campaignId?: string | null;
@@ -90,7 +100,7 @@ type BackendInviteRow = Omit<InviteRow, 'candidateEmail' | 'role' | 'report' | '
   } | null;
 };
 
-type BackendInviteDetail = Omit<InviteDetail, 'candidateEmail' | 'role' | 'openedAt' | 'acceptedAt' | 'lastActivityAt'> & {
+type BackendInviteDetail = Omit<InviteDetail, 'candidateEmail' | 'role' | 'openedAt' | 'acceptedAt' | 'lastActivityAt' | 'decision' | 'decidedAt'> & BackendDecision & {
   candidateEmail: string | null;
   role: string | null;
 };
@@ -106,7 +116,27 @@ function toInviteRow(row: BackendInviteRow): InviteRow {
     const overall = row.report.scores ? overallScore(row.report.scores) : null;
     if (overall !== null) report.overall = overall;
   }
-  return { ...row, candidateEmail: row.candidateEmail ?? '', role: row.role ?? '', report, campaignId: row.campaignId ?? undefined };
+  return {
+    ...row,
+    candidateEmail: row.candidateEmail ?? '',
+    role: row.role ?? '',
+    report,
+    campaignId: row.campaignId ?? undefined,
+    decision: row.decision ?? null,
+    decidedAt: row.decidedAt ?? null,
+  };
+}
+
+type BackendUser = Pick<User, 'id' | 'email' | 'name' | 'company'> & Partial<Pick<User, 'website' | 'replyTo' | 'inviteTtlDays' | 'roles'>>;
+
+function toUser(user: BackendUser): User {
+  return {
+    ...user,
+    website: user.website ?? null,
+    replyTo: user.replyTo ?? null,
+    inviteTtlDays: user.inviteTtlDays ?? 14, // the backend's default (docs/ACCOUNTS.md)
+    roles: user.roles ?? [],
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -128,6 +158,8 @@ export async function getInvite(id: string): Promise<InviteDetail | null> {
     ...detail,
     candidateEmail: detail.candidateEmail ?? '',
     role: detail.role ?? '',
+    decision: detail.decision ?? null,
+    decidedAt: detail.decidedAt ?? null,
     openedAt: row?.openedAt ?? null,
     acceptedAt: row?.acceptedAt ?? null,
     lastActivityAt: row?.lastActivityAt ?? null,
@@ -201,6 +233,34 @@ export async function retryReport(inviteId: string): Promise<{ ok: true; status:
   });
 }
 
+// POST /admin/invites/:id/decision: records the decision and emails the candidate when the invite has an
+// address. Final: 409 if already decided (or not submitted yet).
+export async function decideInvite(id: string, decision: Decision): Promise<DecisionResult> {
+  const answer = await call<Partial<DecisionResult>>('POST', `invites/${encodeURIComponent(id)}/decision`, {
+    body: { decision },
+    messages: {
+      404: 'No candidate with this id.',
+      409: 'A decision was already made for this candidate, or they haven’t submitted yet. Reload the page to see where they are.',
+    },
+  });
+  return { ok: true, decision: answer.decision ?? decision, decidedAt: answer.decidedAt ?? new Date().toISOString(), emailed: answer.emailed === true };
+}
+
+const CANDIDATE_STATES: CandidateState[] = ['not_started', 'in_review', 'accepted', 'not_selected', 'expired', 'revoked'];
+
+// GET /api/status?code=… (our route handler, which asks the backend's public GET /v0/invites/:code/status).
+// null for an unknown code. Not an admin call: the candidate's /status page uses it, signed out.
+export async function getCandidateStatus(code: string): Promise<CandidateStatus | null> {
+  const res = await fetch(`/api/status?code=${encodeURIComponent(code)}`, { cache: 'no-store' });
+  if (res.status === 404) return null;
+  const data = await res.json().catch(() => null);
+  if (res.ok && data && CANDIDATE_STATES.includes(data.state)) {
+    return { role: typeof data.role === 'string' ? data.role : null, company: typeof data.company === 'string' ? data.company : null, state: data.state };
+  }
+  const message = res.status === 429 ? 'Too many checks. Wait a minute and try again.' : 'We couldn’t check right now. Try again in a minute.';
+  throw new ApiError(res.ok ? 500 : res.status, message);
+}
+
 // Not in the backend yet (no resend endpoint), so this always fails with a plain message.
 export async function resendInvite(id: string): Promise<{ ok: true }> {
   void id; // same signature as the mock
@@ -209,8 +269,20 @@ export async function resendInvite(id: string): Promise<{ ok: true }> {
 
 // GET /admin/me: the signed-in account.
 export async function getMe(): Promise<User> {
-  const { user } = await call<{ user: User }>('GET', 'me');
-  return user;
+  const { user } = await call<{ user: BackendUser }>('GET', 'me');
+  return toUser(user);
+}
+
+// PATCH /admin/me: saves any of the account's settings and returns the updated account. Checked here first
+// (src/lib/account.ts), so a refusal reads as a sentence rather than the generic 400.
+export async function updateMe(update: AccountUpdate): Promise<User> {
+  const problem = checkAccountUpdate(update);
+  if (problem) throw new ApiError(400, problem);
+  const answer = await call<{ user: BackendUser } | BackendUser>('PATCH', 'me', {
+    body: update,
+    messages: { 400: 'That wasn’t accepted. Check the fields and try again.' },
+  });
+  return toUser('user' in answer ? answer.user : answer);
 }
 
 // GET /admin/campaigns: the account's campaigns (its own and those shared with it), newest first.

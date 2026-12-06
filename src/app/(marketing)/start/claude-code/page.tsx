@@ -119,7 +119,11 @@ export default function ClaudeCodeStartPage() {
           <FaqList items={FAQ} className="mt-6" />
         </Reveal>
         <p className="mt-8 text-sm text-muted-foreground">
-          Something else? Write to{' '}
+          Already submitted?{' '}
+          <CodeLink href="/status" className="text-foreground underline underline-offset-4">
+            Check your status
+          </CodeLink>
+          . Something else? Write to{' '}
           <a href={`mailto:${CONTACT_EMAIL}`} className="text-foreground underline underline-offset-4">
             {CONTACT_EMAIL}
           </a>

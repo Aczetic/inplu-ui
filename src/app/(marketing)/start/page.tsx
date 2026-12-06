@@ -64,6 +64,13 @@ export default function StartPage() {
           </a>{' '}
           and tell us which one, so we can let the hiring team know.
         </p>
+        <p className="mt-3 text-sm text-pretty text-muted-foreground">
+          Already submitted?{' '}
+          <CodeLink href="/status" className="text-foreground underline underline-offset-4">
+            Check your status
+          </CodeLink>
+          .
+        </p>
       </section>
     </div>
   );

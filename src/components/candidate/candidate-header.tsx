@@ -1,10 +1,12 @@
 'use client';
 
-// Name, contact, invite code, stage, the six-step progress and the actions.
+// Name, contact, invite code, stage, the six-step progress and the actions. Once the candidate has
+// submitted, any member of the campaign can make the final decision (Move forward or Not selected); the
+// backend emails the candidate when there's an address (eval-backend docs/ACCOUNTS.md, "Candidate decisions").
 import { useState } from 'react';
 import Link from 'next/link';
 import { cn } from 'cn';
-import { ArrowLeft, Ban, Check, Copy, Loader2, Mail } from 'lucide-react';
+import { ArrowLeft, Ban, Check, Copy, Loader2, Mail, ThumbsUp, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import {
@@ -17,9 +19,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog';
-import { StageBadge, TONE_DOT } from '@/components/dashboard/status';
+import { DecisionBadge, StageBadge, TONE_DOT } from '@/components/dashboard/status';
 import { api } from '@/lib/api';
 import { STAGE_STEPS, type Stage } from '@/lib/stage';
+import type { Decision, InviteDetail } from '@/lib/types';
 import { PRESS, type CandidateData } from './shared';
 
 const errorMessage = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong. Try again.');
@@ -89,6 +92,7 @@ export function CandidateHeader({ data, stage, name, onChanged }: { data: Candid
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {invite.status === 'completed' && <DecisionControls invite={invite} name={name} onChanged={onChanged} />}
           {!closed && (
             <Button size="sm" variant="outline" className={PRESS} onClick={() => run('resend')} disabled={busy !== null}>
               {busy === 'resend' ? <Loader2 className="animate-spin" aria-hidden /> : <Mail aria-hidden />}
@@ -130,6 +134,89 @@ export function CandidateHeader({ data, stage, name, onChanged }: { data: Candid
 
       <StepIndicator stage={stage} />
     </header>
+  );
+}
+
+// Before a decision: the two buttons and their confirm dialog. After: the decision, its date and, when this
+// page made it, whether the candidate was emailed (the backend only says so in the decision's answer).
+function DecisionControls({ invite, name, onChanged }: { invite: InviteDetail; name: string; onChanged: () => void }) {
+  const [confirm, setConfirm] = useState<Decision | null>(null);
+  const [busy, setBusy] = useState(false);
+  // What this page just decided, shown until the reloaded invite carries it.
+  const [made, setMade] = useState<{ decision: Decision; decidedAt: string; emailed: boolean } | null>(null);
+  const decision = invite.decision ?? made?.decision ?? null;
+  const decidedAt = invite.decidedAt ?? made?.decidedAt ?? null;
+  const email = invite.candidateEmail;
+
+  async function decide(choice: Decision) {
+    setBusy(true);
+    try {
+      const answer = await api.decideInvite(invite.id, choice);
+      setMade({ decision: answer.decision, decidedAt: answer.decidedAt, emailed: answer.emailed });
+      setConfirm(null);
+      toast.success(answer.decision === 'accepted' ? `${name} is moving forward` : `${name} marked as not selected`, {
+        description: answer.emailed ? `Email sent to ${email}.` : 'Not emailed.',
+      });
+      onChanged();
+    } catch (err) {
+      toast.error(errorMessage(err));
+      onChanged(); // e.g. a colleague decided first: show their decision
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (decision) {
+    return (
+      <div className="flex flex-wrap items-center gap-2">
+        <DecisionBadge decision={decision} decidedAt={decidedAt} withDate />
+        {made && <span className="text-xs text-muted-foreground">{made.emailed ? 'Email sent' : 'Not emailed'}</span>}
+      </div>
+    );
+  }
+
+  const accepted = confirm === 'accepted';
+  return (
+    <>
+      <Button size="sm" className={PRESS} onClick={() => setConfirm('accepted')} disabled={busy}>
+        <ThumbsUp aria-hidden />
+        Move forward
+      </Button>
+      <Button size="sm" variant="outline" className={PRESS} onClick={() => setConfirm('rejected')} disabled={busy}>
+        <X aria-hidden />
+        Not selected
+      </Button>
+      <Dialog open={confirm !== null} onOpenChange={(open) => !open && !busy && setConfirm(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{accepted ? `Move ${name} forward?` : `Mark ${name} as not selected?`}</DialogTitle>
+            <DialogDescription>
+              {email ? (
+                <>
+                  This emails {email} and can&apos;t be undone.{' '}
+                  {accepted
+                    ? 'The email says your team would like to move forward and will contact them about next steps.'
+                    : 'The email thanks them for sharing their work and says you won’t move forward this time, with no reasons or scores.'}
+                </>
+              ) : (
+                <>There&apos;s no email address for this candidate, so only the decision is saved. It can&apos;t be undone.</>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="outline" className={PRESS} disabled={busy}>
+                Cancel
+              </Button>
+            </DialogClose>
+            <Button className={PRESS} onClick={() => confirm && decide(confirm)} disabled={busy}>
+              {busy && <Loader2 className="animate-spin" aria-hidden />}
+              {accepted ? 'Move forward' : 'Not selected'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 

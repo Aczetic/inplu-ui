@@ -6,7 +6,21 @@
 import * as live from './live/api';
 import { LIVE_DATA } from './live/mode';
 import * as mock from './mock/api';
-import type { ActivityEvent, Campaign, CampaignStatus, FeedEvent, InviteDetail, InviteRow, NewCampaign, ReportRow, User } from './types';
+import type {
+  AccountUpdate,
+  ActivityEvent,
+  Campaign,
+  CampaignStatus,
+  CandidateStatus,
+  Decision,
+  DecisionResult,
+  FeedEvent,
+  InviteDetail,
+  InviteRow,
+  NewCampaign,
+  ReportRow,
+  User,
+} from './types';
 
 const source = LIVE_DATA ? live : mock;
 
@@ -27,11 +41,19 @@ export const api = {
   revokeInvite: (id: string): Promise<{ ok: true; status: 'revoked'; revokedAt: string }> => source.revokeInvite(id),
   // POST /admin/reports/:inviteId/retry
   retryReport: (inviteId: string): Promise<{ ok: true; status: 'queued' }> => source.retryReport(inviteId),
+  // POST /admin/invites/:id/decision: final; emails the candidate when the invite has an address
+  decideInvite: (id: string, decision: Decision): Promise<DecisionResult> => source.decideInvite(id, decision),
   // Not in the backend yet: re-sends the invite email (the live version says it isn't available)
   resendInvite: (id: string): Promise<{ ok: true }> => source.resendInvite(id),
 
   // GET /admin/me: the signed-in account (the demo account with the mock)
   getMe: (): Promise<User> => source.getMe(),
+  // PATCH /admin/me: name, company, website, reply-to, invite validity, suggested roles (rules: src/lib/account.ts)
+  updateMe: (update: AccountUpdate): Promise<User> => source.updateMe(update),
+
+  // The candidate's public status page (/status): GET /v0/invites/:code/status, through /api/status with
+  // live data. null for an unknown code.
+  getCandidateStatus: (code: string): Promise<CandidateStatus | null> => source.getCandidateStatus(code),
 
   // Campaigns (eval-backend docs/ACCOUNTS.md): the account's own and those shared with it.
   // GET /admin/campaigns

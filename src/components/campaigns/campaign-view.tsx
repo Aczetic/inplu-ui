@@ -14,7 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { CopyButton } from '@/components/dashboard/copy-button';
 import { FadeIn, StaggerItem, StaggerList } from '@/components/dashboard/motion';
 import { EmptyState, Panel } from '@/components/dashboard/page-header';
-import { displayName, HygieneBadge, IsolationBadge, Score, StageBadge } from '@/components/dashboard/status';
+import { DecisionBadge, displayName, HygieneBadge, IsolationBadge, Score, StageBadge } from '@/components/dashboard/status';
 import { invalidate, useCampaign, useInvites } from '@/components/dashboard/use-data';
 import { api } from '@/lib/api';
 import { inviteStage, plural, type Stage } from '@/lib/stage';
@@ -277,6 +277,7 @@ function CandidateRow({ row }: { row: Row }) {
           <p className="truncate text-xs text-muted-foreground">{inv.candidateEmail}</p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+          {inv.decision && <DecisionBadge decision={inv.decision} decidedAt={inv.decidedAt} />}
           {done ? (
             <>
               <HygieneBadge value={inv.report?.secretHygiene} />

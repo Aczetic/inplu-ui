@@ -1,47 +1,101 @@
 'use client';
 
-import { Plus, Trash2, X } from 'lucide-react';
+// Settings: the signed-in account's own settings, read from GET /admin/me and saved with PATCH /admin/me
+// (eval-backend docs/ACCOUNTS.md, "Account settings"). Every section shown here is backed by the API:
+// nothing pretends to save. Each Save sends only its own fields, shows "saved" only after the API
+// answers, and shows the API's error otherwise. Team access is per campaign (Share on a campaign page),
+// so the Team section points there instead of keeping a separate member list. Notifications aren't built,
+// so there is no section for them.
+import { AlertTriangle, ArrowRight, Loader2, Plus, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import Link from 'next/link';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Switch } from '@/components/ui/switch';
-import { EMAIL_RE } from './invite-parse';
+import { Skeleton } from '@/components/ui/skeleton';
+import { CampaignStatusBadge } from '@/components/campaigns/campaign-parts';
+import { checkRole, INVITE_TTL_MAX, INVITE_TTL_MIN, ROLE_MAX_LENGTH, ROLES_MAX } from '@/lib/account';
+import { api } from '@/lib/api';
+import { PRODUCT_NAME } from '@/lib/brand';
+import { plural } from '@/lib/stage';
+import type { AccountUpdate, User } from '@/lib/types';
 import { FadeIn } from './motion';
-import { PageHeader } from './page-header';
-import { initials } from './status';
+import { EmptyState, PageHeader } from './page-header';
+import { invalidate, useCampaigns, useMe } from './use-data';
 
-type Member = { name: string; email: string; role: 'Owner' | 'Admin' | 'Reviewer'; pending?: boolean };
+const errorText = (err: unknown) => (err instanceof Error && err.message ? err.message : 'Your changes weren’t saved. Try again.');
 
-const saved = (what: string) => toast.success(`${what} saved`);
+// Saves one section's fields. Returns the updated account, or null when the API refused (the error is
+// already shown). invalidate() lets the rest of the dashboard (the user menu) pick up the change.
+function useSave(what: string) {
+  const [saving, setSaving] = useState(false);
+  async function save(update: AccountUpdate): Promise<User | null> {
+    setSaving(true);
+    try {
+      const user = await api.updateMe(update);
+      toast.success(`${what} saved`);
+      invalidate();
+      return user;
+    } catch (err) {
+      toast.error(errorText(err));
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  }
+  return { saving, save };
+}
 
-function Section({ title, description, children, onSave, saveLabel = 'Save' }: { title: string; description: string; children: React.ReactNode; onSave?: () => void; saveLabel?: string }) {
+function Section({
+  title,
+  description,
+  children,
+  onSave,
+  saving,
+  dirty,
+}: {
+  title: string;
+  description: React.ReactNode;
+  children: React.ReactNode;
+  onSave?: () => void;
+  saving?: boolean;
+  dirty?: boolean;
+}) {
+  const body = (
+    <>
+      {children}
+      {onSave && (
+        <div className="flex justify-end">
+          <Button type="submit" size="sm" disabled={saving || !dirty}>
+            {saving && <Loader2 className="animate-spin" aria-hidden />}
+            {saving ? 'Saving' : 'Save'}
+          </Button>
+        </div>
+      )}
+    </>
+  );
   return (
     <section className="grid gap-4 border-b py-6 last:border-0 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-8">
       <div>
         <h2 className="text-sm font-medium">{title}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+        <div className="mt-1 text-sm text-muted-foreground">{description}</div>
       </div>
-      <form
-        className="min-w-0 space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSave?.();
-        }}
-      >
-        {children}
-        {onSave && (
-          <div className="flex justify-end">
-            <Button type="submit" size="sm">
-              {saveLabel}
-            </Button>
-          </div>
-        )}
-      </form>
+      {onSave ? (
+        <form
+          className="min-w-0 space-y-4"
+          aria-busy={saving}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!saving) onSave();
+          }}
+        >
+          {body}
+        </form>
+      ) : (
+        <div className="min-w-0 space-y-4">{body}</div>
+      )}
     </section>
   );
 }
@@ -61,232 +115,334 @@ function Field({ id, label, hint, children }: { id: string; label: string; hint?
 }
 
 export function SettingsView() {
-  const [company, setCompany] = useState({ name: 'Acme Hiring', website: 'https://acme.example', replyTo: 'hiring@acme.example' });
-  const [members, setMembers] = useState<Member[]>([
-    { name: 'Priya Natarajan', email: 'priya@acme.example', role: 'Owner' },
-    { name: 'Tom Becker', email: 'tom@acme.example', role: 'Admin' },
-    { name: 'Lena Okafor', email: 'lena@acme.example', role: 'Reviewer' },
-  ]);
-  const [newMember, setNewMember] = useState('');
-  const [newRole, setNewRole] = useState<Member['role']>('Reviewer');
-  const [roles, setRoles] = useState(['Backend Engineer', 'Frontend Engineer', 'Full-stack Engineer', 'Platform Engineer', 'Data Engineer']);
-  const [roleDraft, setRoleDraft] = useState('');
-  const [expiry, setExpiry] = useState('14');
-  const [notify, setNotify] = useState({ email: 'hiring@acme.example', reportReady: true, problems: true, digest: false });
-
-  function inviteTeammate() {
-    const email = newMember.trim().toLowerCase();
-    if (!EMAIL_RE.test(email)) {
-      toast.error('Enter a valid email address.');
-      return;
-    }
-    if (members.some((m) => m.email === email)) {
-      toast.error(`${email} is already on the team.`);
-      return;
-    }
-    setMembers((m) => [...m, { name: email.split('@')[0], email, role: newRole, pending: true }]);
-    setNewMember('');
-    toast.success(`Invitation sent to ${email}`);
-  }
-
-  function addRole() {
-    const r = roleDraft.trim();
-    if (!r) return;
-    if (roles.some((x) => x.toLowerCase() === r.toLowerCase())) {
-      toast.error(`${r} is already in the list.`);
-      return;
-    }
-    setRoles((list) => [...list, r]);
-    setRoleDraft('');
-  }
-
-  const expiryNum = Number(expiry);
-  const expiryValid = Number.isInteger(expiryNum) && expiryNum >= 1 && expiryNum <= 60;
+  const { me, loading, reload } = useMe();
 
   return (
     <FadeIn className="space-y-2">
-      <PageHeader title="Settings" description="Your company, your team and how invites behave." />
+      <PageHeader title="Settings" description="Your account, your company’s details, suggested roles and how long invites last." />
 
       <div className="mt-4 rounded-xl border bg-card px-4 sm:px-6">
-        <Section title="Company profile" description="Shown to candidates in their invite email and on the downloads page." onSave={() => saved('Company profile')}>
-          <Field id="company-name" label="Company name">
-            <Input id="company-name" value={company.name} onChange={(e) => setCompany({ ...company, name: e.target.value })} />
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field id="company-website" label="Website">
-              <Input id="company-website" type="url" value={company.website} onChange={(e) => setCompany({ ...company, website: e.target.value })} />
-            </Field>
-            <Field id="company-reply" label="Reply-to address" hint="Where candidates' replies to the invite email go.">
-              <Input id="company-reply" type="email" value={company.replyTo} onChange={(e) => setCompany({ ...company, replyTo: e.target.value })} aria-describedby="company-reply-hint" />
-            </Field>
-          </div>
-        </Section>
-
-        <Section title="Team members" description="People who can see candidates and reports. Reviewers can read reports but not send or revoke invites.">
-          <ul className="divide-y rounded-lg border">
-            <AnimatePresence initial={false}>
-              {members.map((m) => (
-                <motion.li
-                  key={m.email}
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.18 }}
-                  className="flex items-center gap-3 overflow-hidden px-3 py-2.5"
-                >
-                  <Avatar className="size-8">
-                    <AvatarFallback className="text-xs">{initials(m.name)}</AvatarFallback>
-                  </Avatar>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
-                      {m.name}
-                      {m.pending && <span className="ml-2 text-xs font-normal text-muted-foreground">Invitation sent</span>}
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">{m.email}</p>
-                  </div>
-                  <span className="hidden text-xs text-muted-foreground sm:inline">{m.role}</span>
-                  {m.role !== 'Owner' ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Remove ${m.name}`}
-                      onClick={() => {
-                        setMembers((list) => list.filter((x) => x.email !== m.email));
-                        toast.success(`${m.name} removed from the team`);
-                      }}
-                    >
-                      <Trash2 />
-                    </Button>
-                  ) : (
-                    <span className="size-7" aria-hidden />
-                  )}
-                </motion.li>
-              ))}
-            </AnimatePresence>
-          </ul>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Label htmlFor="teammate-email" className="sr-only">
-              Teammate&rsquo;s email
-            </Label>
-            <Input
-              id="teammate-email"
-              type="email"
-              placeholder="teammate@acme.example"
-              value={newMember}
-              onChange={(e) => setNewMember(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  inviteTeammate();
-                }
-              }}
-            />
-            <div className="flex gap-2">
-              <Select value={newRole} onValueChange={(v) => setNewRole(v as Member['role'])}>
-                <SelectTrigger className="flex-1 sm:w-32" aria-label="Teammate role">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Admin">Admin</SelectItem>
-                  <SelectItem value="Reviewer">Reviewer</SelectItem>
-                </SelectContent>
-              </Select>
-              <Button type="button" variant="outline" onClick={inviteTeammate}>
-                <Plus />
-                Invite
-              </Button>
-            </div>
-          </div>
-        </Section>
-
-        <Section title="Roles" description="Suggested when you invite candidates. You can still type any role." onSave={() => saved('Roles')}>
-          <ul className="flex flex-wrap gap-1.5" aria-label="Roles">
-            <AnimatePresence initial={false}>
-              {roles.map((r) => (
-                <motion.li key={r} layout initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={{ duration: 0.15 }}>
-                  <span className="inline-flex items-center gap-1 rounded-md border bg-muted/40 py-0.5 pr-0.5 pl-2 text-sm">
-                    {r}
-                    <Button type="button" variant="ghost" size="icon-xs" aria-label={`Remove ${r}`} onClick={() => setRoles((list) => list.filter((x) => x !== r))}>
-                      <X />
-                    </Button>
-                  </span>
-                </motion.li>
-              ))}
-            </AnimatePresence>
-          </ul>
-          <div className="flex gap-2">
-            <Label htmlFor="new-role" className="sr-only">
-              New role
-            </Label>
-            <Input
-              id="new-role"
-              placeholder="Add a role, e.g. Mobile Engineer"
-              value={roleDraft}
-              onChange={(e) => setRoleDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  addRole();
-                }
-              }}
-            />
-            <Button type="button" variant="outline" onClick={addRole}>
-              <Plus />
-              Add
+        {me ? (
+          <>
+            <AccountSection me={me} />
+            <CompanySection me={me} />
+            <RolesSection me={me} />
+            <InvitesSection me={me} />
+            <TeamSection />
+          </>
+        ) : loading ? (
+          <SettingsSkeleton />
+        ) : (
+          // Never fall back to made-up values: without the account there is nothing to edit.
+          <EmptyState icon={<AlertTriangle />} title="Your settings couldn’t be loaded">
+            <p>Check your connection and try again.</p>
+            <Button variant="outline" size="sm" className="mt-4" onClick={reload}>
+              Try again
             </Button>
-          </div>
-        </Section>
-
-        <Section
-          title="Invites"
-          description="How long a candidate has to share their sessions. After this the code stops working and you can send a new invite."
-          onSave={() => (expiryValid ? saved('Invite settings') : toast.error('Enter a number of days from 1 to 60.'))}
-        >
-          <Field id="expiry" label="Invites expire after" hint="Between 1 and 60 days. Applies to invites sent from now on.">
-            <div className="flex items-center gap-2">
-              <Input
-                id="expiry"
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={60}
-                value={expiry}
-                onChange={(e) => setExpiry(e.target.value)}
-                aria-invalid={!expiryValid}
-                aria-describedby="expiry-hint"
-                className="w-24 tabular-nums"
-              />
-              <span className="text-sm text-muted-foreground">days</span>
-            </div>
-          </Field>
-        </Section>
-
-        <Section title="Notifications" description="Emails about your candidates. Only events and scores, never what candidates typed." onSave={() => saved('Notification settings')}>
-          <Field id="notify-email" label="Send notifications to">
-            <Input id="notify-email" type="email" value={notify.email} onChange={(e) => setNotify({ ...notify, email: e.target.value })} />
-          </Field>
-          <div className="divide-y rounded-lg border">
-            {(
-              [
-                ['reportReady', 'A report is ready', 'One email per candidate when their analysis finishes.'],
-                ['problems', 'Something needs attention', 'A report fails, or a candidate typed a secret or worked outside the project.'],
-                ['digest', 'Weekly summary', 'Monday morning: invites sent, reports ready and anything still open.'],
-              ] as const
-            ).map(([key, label, hint]) => (
-              <div key={key} className="flex items-start justify-between gap-4 px-3 py-3">
-                <div>
-                  <Label htmlFor={`notify-${key}`} className="text-sm">
-                    {label}
-                  </Label>
-                  <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
-                </div>
-                <Switch id={`notify-${key}`} checked={notify[key]} onCheckedChange={(v) => setNotify({ ...notify, [key]: v })} />
-              </div>
-            ))}
-          </div>
-        </Section>
+          </EmptyState>
+        )}
       </div>
     </FadeIn>
+  );
+}
+
+/* ---------- Your account: name and company (email is the sign-in address) ---------- */
+
+function AccountSection({ me }: { me: User }) {
+  const [saved, setSaved] = useState({ name: me.name, company: me.company });
+  const [form, setForm] = useState(saved);
+  const { saving, save } = useSave('Your account');
+  const dirty = form.name.trim() !== saved.name || form.company.trim() !== saved.company;
+
+  async function onSave() {
+    const user = await save({ name: form.name.trim(), company: form.company.trim() });
+    if (!user) return;
+    const next = { name: user.name, company: user.company };
+    setSaved(next);
+    setForm(next);
+  }
+
+  return (
+    <Section title="Your account" description="Your name and company. Emails to candidates about your decisions use the company name." onSave={onSave} saving={saving} dirty={dirty}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="account-name" label="Name">
+          <Input id="account-name" autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} disabled={saving} />
+        </Field>
+        <Field id="account-company" label="Company">
+          <Input id="account-company" autoComplete="organization" value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} disabled={saving} />
+        </Field>
+      </div>
+      <Field id="account-email" label="Email" hint="You sign in with this address. It can’t be changed here.">
+        <Input id="account-email" type="email" value={me.email} readOnly aria-describedby="account-email-hint" className="bg-muted/40 text-muted-foreground" />
+      </Field>
+    </Section>
+  );
+}
+
+/* ---------- Company profile: website and reply-to ---------- */
+
+function CompanySection({ me }: { me: User }) {
+  const [saved, setSaved] = useState({ website: me.website ?? '', replyTo: me.replyTo ?? '' });
+  const [form, setForm] = useState(saved);
+  const { saving, save } = useSave('Company profile');
+  const dirty = form.website.trim() !== saved.website || form.replyTo.trim() !== saved.replyTo;
+
+  async function onSave() {
+    // An empty field clears the setting.
+    const user = await save({ website: form.website.trim() || null, replyTo: form.replyTo.trim() || null });
+    if (!user) return;
+    const next = { website: user.website ?? '', replyTo: user.replyTo ?? '' };
+    setSaved(next);
+    setForm(next);
+  }
+
+  return (
+    <Section title="Company profile" description="Your company’s website, and where candidates’ replies go." onSave={onSave} saving={saving} dirty={dirty}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field id="company-website" label="Website">
+          <Input
+            id="company-website"
+            type="url"
+            inputMode="url"
+            placeholder="https://"
+            value={form.website}
+            onChange={(e) => setForm({ ...form, website: e.target.value })}
+            disabled={saving}
+          />
+        </Field>
+        <Field id="company-reply" label="Reply-to address" hint={`Where replies to emails about your decisions go. Leave it empty to use ${PRODUCT_NAME}’s address.`}>
+          <Input
+            id="company-reply"
+            type="email"
+            placeholder="you@company.com"
+            value={form.replyTo}
+            onChange={(e) => setForm({ ...form, replyTo: e.target.value })}
+            aria-describedby="company-reply-hint"
+            disabled={saving}
+          />
+        </Field>
+      </div>
+    </Section>
+  );
+}
+
+/* ---------- Roles: suggestions for the Invites and New campaign forms ---------- */
+
+function RolesSection({ me }: { me: User }) {
+  const [saved, setSaved] = useState(me.roles);
+  const [roles, setRoles] = useState(me.roles);
+  const [draft, setDraft] = useState('');
+  const { saving, save } = useSave('Roles');
+  const dirty = roles.join('\n') !== saved.join('\n');
+
+  function addRole() {
+    const role = draft.trim();
+    if (!role) return;
+    const problem = checkRole(role);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    if (roles.some((r) => r.toLowerCase() === role.toLowerCase())) {
+      toast.error(`${role} is already in the list.`);
+      return;
+    }
+    if (roles.length >= ROLES_MAX) {
+      toast.error(`The list holds up to ${ROLES_MAX} roles.`);
+      return;
+    }
+    setRoles((list) => [...list, role]);
+    setDraft('');
+  }
+
+  async function onSave() {
+    const user = await save({ roles });
+    if (!user) return;
+    setSaved(user.roles);
+    setRoles(user.roles);
+  }
+
+  return (
+    <Section title="Roles" description="Suggested when you invite candidates or create a campaign. You can still type any role." onSave={onSave} saving={saving} dirty={dirty}>
+      {roles.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No roles yet. Add the ones you hire for.</p>
+      ) : (
+        <ul className="flex flex-wrap gap-1.5" aria-label="Roles">
+          <AnimatePresence initial={false}>
+            {roles.map((r) => (
+              <motion.li key={r} layout initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={{ duration: 0.15 }}>
+                <span className="inline-flex max-w-full items-center gap-1 rounded-md border bg-muted/40 py-0.5 pr-0.5 pl-2 text-sm">
+                  <span className="truncate">{r}</span>
+                  <Button type="button" variant="ghost" size="icon-xs" aria-label={`Remove ${r}`} disabled={saving} onClick={() => setRoles((list) => list.filter((x) => x !== r))}>
+                    <X />
+                  </Button>
+                </span>
+              </motion.li>
+            ))}
+          </AnimatePresence>
+        </ul>
+      )}
+      <div className="flex gap-2">
+        <Label htmlFor="new-role" className="sr-only">
+          New role
+        </Label>
+        <Input
+          id="new-role"
+          placeholder="Add a role, e.g. Mobile Engineer"
+          value={draft}
+          maxLength={ROLE_MAX_LENGTH}
+          onChange={(e) => setDraft(e.target.value)}
+          disabled={saving}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              addRole();
+            }
+          }}
+        />
+        <Button type="button" variant="outline" onClick={addRole} disabled={saving || !draft.trim()}>
+          <Plus />
+          Add
+        </Button>
+      </div>
+      {dirty && <p className="text-xs text-muted-foreground">Save to keep these changes.</p>}
+    </Section>
+  );
+}
+
+/* ---------- Invites: how long a new invite stays valid ---------- */
+
+function InvitesSection({ me }: { me: User }) {
+  const [saved, setSaved] = useState(me.inviteTtlDays);
+  const [days, setDays] = useState(String(me.inviteTtlDays));
+  const { saving, save } = useSave('Invite settings');
+  const value = Number(days);
+  const valid = days.trim() !== '' && Number.isInteger(value) && value >= INVITE_TTL_MIN && value <= INVITE_TTL_MAX;
+  const dirty = value !== saved;
+
+  async function onSave() {
+    if (!valid) {
+      toast.error(`Enter a number of days from ${INVITE_TTL_MIN} to ${INVITE_TTL_MAX}.`);
+      return;
+    }
+    const user = await save({ inviteTtlDays: value });
+    if (!user) return;
+    setSaved(user.inviteTtlDays);
+    setDays(String(user.inviteTtlDays));
+  }
+
+  return (
+    <Section
+      title="Invites"
+      description="How long a candidate has to share their sessions. After this the code stops working and you can send a new invite."
+      onSave={onSave}
+      saving={saving}
+      dirty={dirty}
+    >
+      <Field id="expiry" label="Invites stay valid for" hint={`Between ${INVITE_TTL_MIN} and ${INVITE_TTL_MAX} days. Applies to invites created from now on.`}>
+        <div className="flex items-center gap-2">
+          <Input
+            id="expiry"
+            type="number"
+            inputMode="numeric"
+            min={INVITE_TTL_MIN}
+            max={INVITE_TTL_MAX}
+            value={days}
+            onChange={(e) => setDays(e.target.value)}
+            aria-invalid={!valid}
+            aria-describedby="expiry-hint"
+            className="w-24 tabular-nums"
+            disabled={saving}
+          />
+          <span className="text-sm text-muted-foreground">days</span>
+        </div>
+      </Field>
+    </Section>
+  );
+}
+
+/* ---------- Team: access is per campaign ---------- */
+
+function TeamSection() {
+  const { campaigns, loading, error } = useCampaigns();
+  const owned = campaigns.filter((c) => c.access === 'owner');
+  const sharedWithMe = campaigns.length - owned.length;
+
+  return (
+    <Section
+      title="Team"
+      description={
+        <>
+          Access is given per campaign. Open a campaign and use Share to give a teammate access.{' '}
+          <Link href="/dashboard/campaigns" className="text-foreground underline underline-offset-4">
+            Go to Campaigns
+          </Link>
+        </>
+      }
+    >
+      {loading ? (
+        <div className="space-y-2">
+          <Skeleton className="h-12 rounded-lg" />
+          <Skeleton className="h-12 rounded-lg" />
+        </div>
+      ) : error ? (
+        <p className="text-sm text-muted-foreground">Your campaigns couldn’t be loaded. Reload the page to try again.</p>
+      ) : owned.length === 0 ? (
+        <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+          <p>You don’t own any campaigns yet. Once you create one, you can share it from its page.</p>
+          <Button asChild size="sm" variant="outline" className="mt-3">
+            <Link href="/dashboard/campaigns/new">New campaign</Link>
+          </Button>
+        </div>
+      ) : (
+        <>
+          <p className="text-sm text-muted-foreground">
+            You own {plural(owned.length, 'campaign')}. On its page, enter a teammate’s email under &ldquo;Share with your team&rdquo;; they get a link and see its
+            candidates and reports once they sign in with that address.
+          </p>
+          <ul className="divide-y rounded-lg border">
+            {owned.map((c) => (
+              <li key={c.id}>
+                <Link href={`/dashboard/campaigns/${c.id}`} className="group flex items-center gap-3 px-3 py-2.5 transition-colors hover:bg-muted/50">
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-medium">{c.name}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{c.role}</span>
+                  </span>
+                  <CampaignStatusBadge status={c.status} />
+                  <span className="hidden items-center gap-1 text-xs text-muted-foreground group-hover:text-foreground sm:inline-flex">
+                    Open to share
+                    <ArrowRight className="size-3" aria-hidden />
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {!loading && !error && sharedWithMe > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {plural(sharedWithMe, 'campaign')} {sharedWithMe === 1 ? 'was' : 'were'} shared with you; only their owners can share them further.
+        </p>
+      )}
+    </Section>
+  );
+}
+
+function SettingsSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading settings">
+      {Array.from({ length: 4 }, (_, i) => (
+        <div key={i} className="grid gap-4 border-b py-6 last:border-0 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-8">
+          <div className="space-y-2">
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-3 w-48 max-w-full" />
+          </div>
+          <div className="space-y-3">
+            <Skeleton className="h-9 w-full" />
+            <Skeleton className="ml-auto h-8 w-16" />
+          </div>
+        </div>
+      ))}
+    </div>
   );
 }

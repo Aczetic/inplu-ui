@@ -4,7 +4,7 @@
 //   /api/admin/<path>?<query>  ->  ${BACKEND_URL}/admin/<path>?<query>
 //                                  with X-Admin-Key (src/lib/live/backend.ts) and X-User-Id (the session's account)
 //
-// Requests from other sites, and POSTs that aren't JSON, are refused first (rejectForeignRequest).
+// Requests from other sites, and POSTs or PATCHes that aren't JSON, are refused first (rejectForeignRequest).
 // The backend's status and JSON body are passed through unchanged. Only the paths in ALLOWED are
 // forwarded. Every request needs a valid session cookie: src/proxy.ts checks it first, and it is read
 // again here, because the account id it holds is what the backend scopes the answer to.
@@ -16,7 +16,9 @@ import { readSession, SESSION_COOKIE, sessionCookieOptions } from '@/lib/live/se
 const ID = '[0-9a-fA-F-]{1,64}'; // invite and campaign ids are UUIDs
 
 // The admin routes the dashboard uses, by method. Anything else gets 404 without reaching the backend.
-const ALLOWED: Record<'GET' | 'POST', RegExp[]> = {
+type Method = 'GET' | 'POST' | 'PATCH';
+
+const ALLOWED: Record<Method, RegExp[]> = {
   GET: [
     /^me$/, // the signed-in account
     /^invites$/, // the candidate list
@@ -30,15 +32,19 @@ const ALLOWED: Record<'GET' | 'POST', RegExp[]> = {
   POST: [
     /^invites$/, // create an invite
     new RegExp(`^invites/${ID}/revoke$`),
+    new RegExp(`^invites/${ID}/decision$`), // move forward or not selected (final; emails the candidate)
     new RegExp(`^reports/${ID}/retry$`),
     /^campaigns$/, // create a campaign
     new RegExp(`^campaigns/${ID}/status$`), // open or close (owner only)
     new RegExp(`^campaigns/${ID}/share$`), // email a share link (owner only)
     /^shares\/accept$/, // accept a share link's token
   ],
+  PATCH: [
+    /^me$/, // the account's settings
+  ],
 };
 
-async function forward(request: NextRequest, method: 'GET' | 'POST', segments: string[]) {
+async function forward(request: NextRequest, method: Method, segments: string[]) {
   const rejected = rejectForeignRequest(request);
   if (rejected) return rejected;
   const session = await readSession(request.cookies.get(SESSION_COOKIE)?.value);
@@ -51,7 +57,7 @@ async function forward(request: NextRequest, method: 'GET' | 'POST', segments: s
     return Response.json({ message: 'Not found.' }, { status: 404 });
   }
 
-  const body = method === 'POST' ? await request.text() : undefined;
+  const body = method === 'GET' ? undefined : await request.text();
   const upstream = await callBackend(`/admin/${path}${request.nextUrl.search}`, { method, body, userId: session.id, clientIp: clientIp(request) });
 
   const response = new NextResponse(await upstream.text(), {
@@ -71,4 +77,8 @@ export async function GET(request: NextRequest, ctx: RouteContext<'/api/admin/[.
 
 export async function POST(request: NextRequest, ctx: RouteContext<'/api/admin/[...path]'>) {
   return forward(request, 'POST', (await ctx.params).path);
+}
+
+export async function PATCH(request: NextRequest, ctx: RouteContext<'/api/admin/[...path]'>) {
+  return forward(request, 'PATCH', (await ctx.params).path);
 }

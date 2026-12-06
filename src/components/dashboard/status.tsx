@@ -3,8 +3,9 @@
 import { cn } from 'cn';
 import { COMPUTED_CHECKS } from '@/lib/rubric';
 import { canRetryReport, STAGE_STEPS, type Stage, type Tone } from '@/lib/stage';
-import type { InviteRow, Isolation, SecretHygiene } from '@/lib/types';
+import type { Decision, InviteRow, Isolation, SecretHygiene } from '@/lib/types';
 import { scoreColor } from '@/lib/score-color';
+import { DECISION_LABEL, formatDate } from '@/lib/wording';
 
 export const TONE_DOT: Record<Tone, string> = {
   neutral: 'bg-muted-foreground/60',
@@ -70,6 +71,18 @@ export function StageProgress({ stage, className }: { stage: Stage; className?: 
         );
       })}
     </div>
+  );
+}
+
+// A recruiter's decision on a candidate. withDate adds the day it was made ("Moving forward · 6 Dec 2026");
+// without it the date is in the tooltip.
+export function DecisionBadge({ decision, decidedAt, withDate, className }: { decision: Decision; decidedAt: string | null; withDate?: boolean; className?: string }) {
+  const date = decidedAt ? formatDate(decidedAt) : null;
+  return (
+    <StatusBadge tone={decision === 'accepted' ? 'green' : 'neutral'} title={date ? `${DECISION_LABEL[decision]}, decided ${date}` : undefined} className={className}>
+      {DECISION_LABEL[decision]}
+      {withDate && date && <span className="font-normal text-muted-foreground">· {date}</span>}
+    </StatusBadge>
   );
 }
 

@@ -33,7 +33,6 @@ import { PRODUCT_NAME } from '@/lib/brand';
 import { inviteStage } from '@/lib/stage';
 import { activeNav, NAV } from './nav';
 import { useInvites, useMe } from './use-data';
-import { LIVE_DATA } from '@/lib/live/mode';
 import { WordmarkGlyph } from './wordmark';
 
 // "Ana Lima" -> "AL"; falls back to the email's first letter.
@@ -132,15 +131,12 @@ function UserMenu() {
                 <DropdownMenuSeparator />
               </>
             )}
-            {/* Hidden with live data until the settings page saves to the backend. */}
-            {!LIVE_DATA && (
-              <DropdownMenuItem asChild>
-                <Link href="/dashboard/settings">
-                  <Settings />
-                  Settings
-                </Link>
-              </DropdownMenuItem>
-            )}
+            <DropdownMenuItem asChild>
+              <Link href="/dashboard/settings">
+                <Settings />
+                Settings
+              </Link>
+            </DropdownMenuItem>
             <DropdownMenuItem onSelect={onSignOut}>
               <LogOut />
               Sign out

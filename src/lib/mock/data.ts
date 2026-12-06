@@ -6,15 +6,15 @@
 // shared, analysing (queued fresh, queued stuck, running), failed (retryable and not), report ready
 // (strong, red, amber, isolation violated), expired and revoked. Thirteen are spread over four campaigns
 // (the Platform Engineer one scores 5 of the 9 dimensions, so its reports hold only those); Sam and Mei
-// were invited outside any campaign, so their reports use every dimension.
+// were invited outside any campaign, so their reports use every dimension. Two have a decision: Jordan
+// is moving forward and Mei was not selected; the other finished reports are still undecided.
 
 import { DIMENSIONS, RUBRIC_VERSION } from '../rubric';
-import type { ActivityEvent, Campaign, Consent, EventKind, Report, ReportRow, SessionSummary, Stats, User } from '../types';
+import type { ActivityEvent, Campaign, Consent, Decision, EventKind, Report, ReportRow, SessionSummary, Stats, User } from '../types';
 
 export const LOADED_AT = Date.now();
 export const MINUTE = 60_000;
 export const DAY = 1440; // minutes
-export const INVITE_TTL_DAYS = 14;
 
 // ISO time `minutes` before the module loaded.
 export const ago = (minutes: number) => new Date(LOADED_AT - minutes * MINUTE).toISOString();
@@ -47,6 +47,8 @@ export type MockInvite = {
   events: MockEvent[];
   reportRow: ReportRow | null;
   campaignId?: string;
+  decision: Decision | null;
+  decidedAt: string | null;
   // Mock only: the report this candidate gets once a (re)started evaluation finishes.
   pendingReport?: Report;
 };
@@ -63,8 +65,11 @@ export function makeInvite(fields: InviteFields): MockInvite {
     consents: [],
     sessions: [],
     reportRow: null,
+    decision: null,
+    decidedAt: null,
     ...fields,
-    expiresAt: new Date(Date.parse(fields.createdAt) + INVITE_TTL_DAYS * DAY * MINUTE).toISOString(),
+    // The account's setting at the time the invite was made, like the backend.
+    expiresAt: new Date(Date.parse(fields.createdAt) + ME.inviteTtlDays * DAY * MINUTE).toISOString(),
   };
 }
 
@@ -136,7 +141,16 @@ const openRow = (status: 'queued' | 'running' | 'failed', minutes: number, error
 // else, so the demo shows both what owners and what viewers see.
 // ---------------------------------------------------------------------------------------------
 
-export const ME: User = { id: '6b1f0c2e-8d47-4a39-b5e2-0f9c3d7a1e64', email: 'hiring@acme.example', name: 'Acme Hiring', company: 'Acme' };
+export const ME: User = {
+  id: '6b1f0c2e-8d47-4a39-b5e2-0f9c3d7a1e64',
+  email: 'hiring@acme.example',
+  name: 'Acme Hiring',
+  company: 'Acme',
+  website: 'https://acme.example',
+  replyTo: 'hiring@acme.example',
+  inviteTtlDays: 14,
+  roles: ['Backend Engineer', 'Frontend Engineer', 'Full-stack Engineer', 'Platform Engineer', 'Data Engineer'],
+};
 
 export type MockCampaign = Omit<Campaign, 'link' | 'lockedAt' | 'counts'>;
 
@@ -773,7 +787,7 @@ function buildInvites(): MockInvite[] {
       reportRow: doneRow(REPORT_SAM, 12940),
     }),
 
-    // Report ready: amber. One session was shared twice.
+    // Report ready: amber. One session was shared twice. Not selected.
     makeInvite({
       id: ID.mei, code: 'INV-6PLD-7CRX', candidateEmail: 'mei.tan@example.com', candidateName: 'Mei Tan',
       role: 'Full-stack Engineer', status: 'completed', createdAt: ago(20000), openedAt: ago(17400), acceptedAt: ago(17390),
@@ -789,11 +803,14 @@ function buildInvites(): MockInvite[] {
         ev(15979.5, 'analysis_queued'),
         ev(15979, 'analysis_started'),
         ev(15970, 'analysis_done', { model: MODEL }),
+        ev(14500, 'decision_made', { decision: 'rejected' }),
       ],
       reportRow: doneRow(REPORT_MEI, 15970),
+      decision: 'rejected',
+      decidedAt: ago(14500),
     }),
 
-    // Report ready: no secrets, but work outside the project.
+    // Report ready: no secrets, but work outside the project. Moving forward.
     makeInvite({
       id: ID.jordan, code: 'INV-3DFN-6YBE', candidateEmail: 'jordan.lee@example.com', candidateName: 'Jordan Lee',
       role: 'Platform Engineer', campaignId: CAMPAIGN_ID.platform, status: 'completed', createdAt: ago(21500), openedAt: ago(21300), acceptedAt: ago(21290),
@@ -807,8 +824,11 @@ function buildInvites(): MockInvite[] {
         ev(18883.5, 'analysis_queued'),
         ev(18883, 'analysis_started'),
         ev(18875, 'analysis_done', { model: MODEL }),
+        ev(17000, 'decision_made', { decision: 'accepted' }),
       ],
       reportRow: doneRow(REPORT_JORDAN, 18875),
+      decision: 'accepted',
+      decidedAt: ago(17000),
     }),
 
     // Expired: opened the plugin once with an old build, never accepted.
@@ -851,3 +871,4 @@ export function pushEvent(inv: MockInvite, kind: EventKind, detail: Record<strin
 }
 
 export const findInvite = (id: string) => INVITES.find((inv) => inv.id === id);
+export const findInviteByCode = (code: string) => INVITES.find((inv) => inv.code === code);

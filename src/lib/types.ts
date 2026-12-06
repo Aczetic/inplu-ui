@@ -9,6 +9,8 @@ export type ReportStatus = 'queued' | 'running' | 'done' | 'failed';
 export type SecretHygiene = 'green' | 'amber' | 'red';
 export type Isolation = 'respected' | 'violated';
 export type Location = 'prompt' | 'tool_input' | 'tool_result' | 'claude_text' | 'other';
+// The recruiter's final answer to a submitted candidate (eval-backend docs/ACCOUNTS.md, "Candidate decisions").
+export type Decision = 'accepted' | 'rejected';
 
 // GET /admin/invites: one row per candidate, newest first.
 export type InviteRow = {
@@ -28,6 +30,8 @@ export type InviteRow = {
   lastActivityAt: string | null;
   report: { status: ReportStatus; secretHygiene?: SecretHygiene; isolation?: Isolation; overall?: number } | null;
   campaignId?: string; // missing for invites outside a campaign
+  decision: Decision | null; // null until a recruiter decides; final once made
+  decidedAt: string | null;
 };
 
 export type Consent = { termsVersion: string; acceptedAt: string; pluginVersion: string | null; ip: string | null };
@@ -61,7 +65,8 @@ export type EventKind =
   | 'analysis_started'
   | 'analysis_done'
   | 'analysis_failed'
-  | 'invite_revoked';
+  | 'invite_revoked'
+  | 'decision_made';
 
 // GET /admin/invites/:id/events (oldest first). `detail` is metadata only, never content.
 export type ActivityEvent = { id: string; at: string; kind: EventKind; detail: Record<string, unknown> };
@@ -114,8 +119,28 @@ export type ReportRow = {
   updatedAt: string;
 };
 
-// A recruiter account (GET /admin/me).
-export type User = { id: string; email: string; name: string; company: string };
+// A recruiter account and its settings (GET /admin/me, PATCH /admin/me).
+export type User = {
+  id: string;
+  email: string;
+  name: string;
+  company: string; // also the hiring company's name in emails to candidates
+  website: string | null; // http(s) URL
+  replyTo: string | null; // where candidates' replies go; the backend's own address when null
+  inviteTtlDays: number; // 1–60: how long new invites stay valid
+  roles: string[]; // suggested role names for invites and campaigns (each 1–80 characters, at most 30)
+};
+
+// PATCH /admin/me: any of these; the answer is the updated User. null clears website or replyTo.
+export type AccountUpdate = Partial<Pick<User, 'name' | 'company' | 'website' | 'replyTo' | 'inviteTtlDays' | 'roles'>>;
+
+// POST /admin/invites/:id/decision. emailed: false when the invite has no email address or the email failed
+// (the decision is saved either way).
+export type DecisionResult = { ok: true; decision: Decision; decidedAt: string; emailed: boolean };
+
+// GET /v0/invites/:code/status (public, for the candidate's /status page). Never scores, the report or names.
+export type CandidateState = 'not_started' | 'in_review' | 'accepted' | 'not_selected' | 'expired' | 'revoked';
+export type CandidateStatus = { role: string | null; company: string | null; state: CandidateState };
 
 // A campaign: one job opening, with its own careers-page link and the rubric dimensions it is scored on.
 // The account that created it is its owner; people it is shared with see it as viewers.

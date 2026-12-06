@@ -1,6 +1,6 @@
 'use client';
 
-import { Check, FileSpreadsheet, Info, Mail, MoreHorizontal, RotateCw, Send, Upload, UserPlus, X } from 'lucide-react';
+import { Check, FileSpreadsheet, Info, Loader2, Mail, MoreHorizontal, RotateCw, Send, Upload, UserPlus, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import Link from 'next/link';
 import { useMemo, useRef, useState } from 'react';
@@ -15,23 +15,30 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
+import { roleSuggestions } from '@/lib/account';
 import { api } from '@/lib/api';
 import { LIVE_DATA } from '@/lib/live/mode';
 import { inviteStage, plural } from '@/lib/stage';
-import type { InviteRow } from '@/lib/types';
+import type { Campaign, InviteRow } from '@/lib/types';
 import { formatDateTime, timeAgo } from '@/lib/wording';
 import { CopyButton } from './copy-button';
 import { checkEntries, parseCsv, parseText, type Checked, type Entry } from './invite-parse';
 import { FadeIn, StaggerItem, StaggerList } from './motion';
 import { EmptyState, PageHeader, Panel } from './page-header';
 import { displayName, StageBadge, StatusBadge } from './status';
-import { invalidate, useCampaigns, useInvites } from './use-data';
-
-const DEFAULT_ROLES = ['Backend Engineer', 'Frontend Engineer', 'Full-stack Engineer', 'Platform Engineer', 'Data Engineer'];
+import { invalidate, useCampaigns, useInvites, useMe } from './use-data';
+import { useSettled } from './use-settled';
 
 // The campaign picker's value for "no campaign" (mock only: with live data an account sees only the
 // invites inside its campaigns, so every invite needs one).
 const NO_CAMPAIGN = 'none';
+
+// With live data the backend doesn't email invites yet (eval-backend docs/ACCOUNTS.md: candidate invite
+// emails come later), so the page says so instead of claiming an email went out. The mock shows the
+// planned flow.
+const INVITE_EMAILS_SENT = !LIVE_DATA;
+const CREATED_WORD = INVITE_EMAILS_SENT ? 'sent' : 'created';
+const SEND_WORDS = INVITE_EMAILS_SENT ? { verb: 'Send', busy: 'Sending' } : { verb: 'Create', busy: 'Creating' };
 
 const errorText = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
 
@@ -40,11 +47,25 @@ const isOpen = (inv: InviteRow) => !['revoked', 'expired', 'report', 'failed', '
 
 export function Invites() {
   const { invites, loading } = useInvites();
+  const { me } = useMe();
   const [created, setCreated] = useState<{ rows: InviteRow[]; names: Record<string, string | undefined> } | null>(null);
+  // How long invites last is the account's setting (Settings > Invites).
+  const validity = me ? (
+    <>
+      {' '}
+      Each invite has its own code and stays valid for {plural(me.inviteTtlDays, 'day')} (
+      <Link href="/dashboard/settings" className="underline underline-offset-4 hover:text-foreground">
+        change
+      </Link>
+      ).
+    </>
+  ) : (
+    ' Each invite has its own code.'
+  );
 
   return (
     <FadeIn className="space-y-6">
-      <PageHeader title="Invites" description="Invite candidates by email. Each invite has its own code and expires after 14 days." />
+      <PageHeader title="Invites" description={<>Invite candidates by email.{validity}</>} />
 
       <AnimatePresence mode="wait" initial={false}>
         {created ? (
@@ -53,7 +74,7 @@ export function Invites() {
           </motion.div>
         ) : (
           <motion.div key="form" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}>
-            <InviteForm invites={invites} onCreated={(rows, names) => setCreated({ rows, names })} />
+            <InviteForm invites={invites} accountRoles={me?.roles ?? []} onCreated={(rows, names) => setCreated({ rows, names })} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -72,36 +93,63 @@ const STATE_LABEL: Record<Checked['state'], { text: string; tone: 'green' | 'red
   invited: { text: 'Already has an open invite', tone: 'amber' },
 };
 
-function InviteForm({ invites, onCreated }: { invites: InviteRow[]; onCreated: (rows: InviteRow[], names: Record<string, string | undefined>) => void }) {
+function InviteForm({
+  invites,
+  accountRoles,
+  onCreated,
+}: {
+  invites: InviteRow[];
+  accountRoles: string[];
+  onCreated: (rows: InviteRow[], names: Record<string, string | undefined>) => void;
+}) {
   const [text, setText] = useState('');
+  // The preview checks the addresses once typing pauses (or on blur, or when a separator is typed), so a
+  // half-typed address is never flagged as invalid.
+  const [settledText, settleText] = useSettled(text);
   const [csv, setCsv] = useState<{ file: string; entries: Entry[]; note: string } | null>(null);
   const [removed, setRemoved] = useState<Set<number>>(new Set());
-  const [role, setRole] = useState('');
+  const [role, setRole] = useState(''); // typed only for "No campaign" (mock); a campaign brings its own role
   const [campaignId, setCampaignId] = useState(LIVE_DATA ? '' : NO_CAMPAIGN);
   const [sending, setSending] = useState(false);
-  const { campaigns, loading: campaignsLoading } = useCampaigns();
+
+  // Campaigns: loaded with the page, and fetched again each time the picker opens, so one created in
+  // another tab shows up without a reload. The newer of the two lists wins.
+  const { campaigns: loadedCampaigns, loading: campaignsLoading, loadedAt } = useCampaigns();
+  const [fetched, setFetched] = useState<{ at: number; list: Campaign[] } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const campaigns = fetched && fetched.at > loadedAt ? fetched.list : loadedCampaigns;
   // Closed campaigns take no new candidates.
   const openCampaigns = campaigns.filter((c) => c.status === 'open');
+  const campaign = campaignId === NO_CAMPAIGN ? undefined : campaigns.find((c) => c.id === campaignId);
 
-  // Picking a campaign fills in its role when none is typed yet.
-  function pickCampaign(id: string) {
-    setCampaignId(id);
-    const campaign = campaigns.find((c) => c.id === id);
-    if (campaign && !role.trim()) setRole(campaign.role);
+  function onPickerOpen(open: boolean) {
+    if (!open) return;
+    setRefreshing(true);
+    api
+      .listCampaigns()
+      .then((list) => setFetched({ at: Date.now(), list }))
+      .catch(() => toast.error('Your campaigns couldn’t be refreshed. Showing the last list.'))
+      .finally(() => setRefreshing(false));
   }
+
   const [dragging, setDragging] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const roles = useMemo(() => [...new Set([...invites.map((i) => i.role), ...DEFAULT_ROLES])].sort(), [invites]);
+  // Suggestions for "No campaign": the account's roles (Settings > Roles), then roles already in use.
+  const roles = useMemo(() => roleSuggestions(accountRoles, [...campaigns.map((c) => c.role), ...invites.map((i) => i.role)]), [accountRoles, campaigns, invites]);
   const openEmails = useMemo(() => new Set(invites.filter(isOpen).map((i) => i.candidateEmail.toLowerCase())), [invites]);
 
-  const checked = useMemo(() => {
-    const all = [...(csv?.entries ?? []), ...parseText(text)];
-    return checkEntries(all, openEmails).map((c, i) => ({ ...c, index: i })).filter((c) => !removed.has(c.index));
-  }, [csv, text, openEmails, removed]);
+  // The CSV rows and the typed addresses, checked; `source` is the typed text to use.
+  const checkAll = (source: string) =>
+    checkEntries([...(csv?.entries ?? []), ...parseText(source)], openEmails)
+      .map((c, i) => ({ ...c, index: i }))
+      .filter((c) => !removed.has(c.index));
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const checked = useMemo(() => checkAll(settledText), [csv, settledText, openEmails, removed]);
 
   const ready = checked.filter((c) => c.state === 'ok');
   const skipped = checked.length - ready.length;
+  const typing = text !== settledText;
 
   async function readFile(file: File) {
     if (file.size > 2_000_000) {
@@ -128,22 +176,33 @@ function InviteForm({ invites, onCreated }: { invites: InviteRow[]; onCreated: (
       document.getElementById('invite-campaign')?.focus();
       return;
     }
-    if (!role.trim()) {
+    if (campaignId !== NO_CAMPAIGN && !campaign) {
+      toast.error('That campaign isn’t in your list any more. Choose another one.');
+      return;
+    }
+    // The campaign's role; a typed one only without a campaign.
+    const inviteRole = campaign ? campaign.role : role.trim();
+    if (!inviteRole) {
       toast.error('Enter the role these candidates are applying for.');
       document.getElementById('invite-role')?.focus();
       return;
     }
+    // Check what's in the box now, even if the preview hasn't caught up with the last keystrokes.
+    const toSend = checkAll(text).filter((c) => c.state === 'ok');
+    settleText(text);
+    if (toSend.length === 0) return;
     setSending(true);
     try {
       const rows = await api.createInvites({
-        emails: ready.map((r) => r.email),
-        role: role.trim(),
-        campaignId: campaignId === NO_CAMPAIGN ? undefined : campaignId,
+        emails: toSend.map((r) => r.email),
+        role: inviteRole,
+        campaignId: campaign?.id,
       });
-      const names = Object.fromEntries(ready.map((r) => [r.email, r.name]));
-      toast.success(`${plural(rows.length, 'invite')} sent`, { description: `For the ${role.trim()} role.` });
+      const names = Object.fromEntries(toSend.map((r) => [r.email, r.name]));
+      toast.success(`${plural(rows.length, 'invite')} ${CREATED_WORD}`, { description: `For the ${inviteRole} role.` });
       invalidate();
       setText('');
+      settleText('');
       setCsv(null);
       setRemoved(new Set());
       onCreated(rows, names);
@@ -177,9 +236,13 @@ function InviteForm({ invites, onCreated }: { invites: InviteRow[]; onCreated: (
               id="invite-emails"
               value={text}
               onChange={(e) => {
-                setText(e.target.value);
+                const value = e.target.value;
+                setText(value);
                 setRemoved(new Set());
+                // A separator ends an address: check what came before it now.
+                if (/[\n,;]\s*$/.test(value)) settleText(value);
               }}
+              onBlur={() => settleText(text)}
               placeholder={'ana@example.com, li.wei@example.com\nJordan Reyes <jordan@example.com>'}
               className="min-h-32 font-mono text-[13px]"
               aria-describedby="invite-emails-help"
@@ -222,11 +285,18 @@ function InviteForm({ invites, onCreated }: { invites: InviteRow[]; onCreated: (
 
         <div className="space-y-1.5">
           <Label htmlFor="invite-campaign">Campaign</Label>
-          <Select value={campaignId} onValueChange={pickCampaign} disabled={campaignsLoading}>
+          <Select value={campaignId} onValueChange={setCampaignId} onOpenChange={onPickerOpen} disabled={campaignsLoading}>
             <SelectTrigger id="invite-campaign" className="w-full min-w-0">
               <SelectValue placeholder={campaignsLoading ? 'Loading campaigns' : 'Choose a campaign'} />
             </SelectTrigger>
             <SelectContent>
+              {refreshing && (
+                <div className="flex items-center gap-2 px-2 py-1.5 text-xs text-muted-foreground" role="status">
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                  Checking for new campaigns
+                </div>
+              )}
+              {!refreshing && LIVE_DATA && openCampaigns.length === 0 && <p className="px-2 py-1.5 text-xs text-muted-foreground">No open campaigns.</p>}
               {!LIVE_DATA && <SelectItem value={NO_CAMPAIGN}>No campaign</SelectItem>}
               {openCampaigns.map((c) => (
                 <SelectItem key={c.id} value={c.id}>
@@ -235,7 +305,7 @@ function InviteForm({ invites, onCreated }: { invites: InviteRow[]; onCreated: (
               ))}
             </SelectContent>
           </Select>
-          {LIVE_DATA && !campaignsLoading && openCampaigns.length === 0 && (
+          {LIVE_DATA && !campaignsLoading && !refreshing && openCampaigns.length === 0 && (
             <p className="text-xs text-muted-foreground">
               You need an open campaign first.{' '}
               <Link href="/dashboard/campaigns/new" className="text-foreground underline underline-offset-4">
@@ -245,22 +315,37 @@ function InviteForm({ invites, onCreated }: { invites: InviteRow[]; onCreated: (
           )}
         </div>
 
-        <div className="space-y-1.5">
-          <Label htmlFor="invite-role">Role</Label>
-          <Input id="invite-role" list="invite-roles" value={role} onChange={(e) => setRole(e.target.value)} placeholder="Backend Engineer" autoComplete="off" />
-          <datalist id="invite-roles">
-            {roles.map((r) => (
-              <option key={r} value={r} />
-            ))}
-          </datalist>
-        </div>
+        {campaign ? (
+          // The campaign defines the role; it's sent with the invites.
+          <p className="text-sm">
+            <span className="text-muted-foreground">Role:</span> <span className="font-medium">{campaign.role}</span>
+            <span className="text-muted-foreground">, from the campaign</span>
+          </p>
+        ) : campaignId === NO_CAMPAIGN ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="invite-role">Role</Label>
+            <Input id="invite-role" list="invite-roles" value={role} onChange={(e) => setRole(e.target.value)} placeholder="Backend Engineer" autoComplete="off" />
+            <datalist id="invite-roles">
+              {roles.map((r) => (
+                <option key={r} value={r} />
+              ))}
+            </datalist>
+          </div>
+        ) : null}
 
         <div className="flex gap-2.5 rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <p>
-            Each candidate gets an email with their invite code and a link to the downloads page, which explains how to install the plugin and choose which
-            sessions to share.
-          </p>
+          {INVITE_EMAILS_SENT ? (
+            <p>
+              Each candidate gets an email with their invite code and a link to the downloads page, which explains how to install the plugin and choose which
+              sessions to share.
+            </p>
+          ) : (
+            <p>
+              Invite emails aren&rsquo;t sent yet. After you create the invites, send each candidate their code and a link to the downloads page, which explains
+              how to install the plugin and choose which sessions to share.
+            </p>
+          )}
         </div>
       </div>
 
@@ -318,9 +403,9 @@ function InviteForm({ invites, onCreated }: { invites: InviteRow[]; onCreated: (
         </div>
         <div className="mt-3 flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs text-muted-foreground">{skipped > 0 ? 'Skipped addresses are not sent.' : ' '}</p>
-          <Button onClick={send} disabled={ready.length === 0 || sending} className="sm:min-w-36">
+          <Button onClick={send} disabled={(ready.length === 0 && !typing) || sending} className="sm:min-w-36">
             {sending ? <RotateCw className="animate-spin" /> : <Send />}
-            {sending ? 'Sending' : ready.length ? `Send ${plural(ready.length, 'invite')}` : 'Send invites'}
+            {sending ? SEND_WORDS.busy : ready.length ? `${SEND_WORDS.verb} ${plural(ready.length, 'invite')}` : `${SEND_WORDS.verb} invites`}
           </Button>
         </div>
       </div>
@@ -345,9 +430,13 @@ function Created({ rows, names, onMore }: { rows: InviteRow[]; names: Record<str
             <Check className="size-4" />
           </motion.span>
           <div>
-            <h2 className="font-medium">{plural(rows.length, 'invite')} sent</h2>
+            <h2 className="font-medium">
+              {plural(rows.length, 'invite')} {CREATED_WORD}
+            </h2>
             <p className="text-sm text-muted-foreground">
-              Each candidate has an email with their code and a link to the downloads page. The codes are below if you need to share one another way.
+              {INVITE_EMAILS_SENT
+                ? 'Each candidate has an email with their code and a link to the downloads page. The codes are below if you need to share one another way.'
+                : `Invite emails aren’t sent yet. Send each candidate their code below with a link to the downloads page: ${typeof window === 'undefined' ? '' : window.location.origin}/start.`}
             </p>
           </div>
         </div>

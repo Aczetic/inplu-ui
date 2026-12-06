@@ -85,7 +85,7 @@ export function SignupForm({ next = '/dashboard' }: { next?: string }) {
             <form onSubmit={submit} className="mt-6 space-y-4" noValidate>
               {field('name', 'Your name', { autoComplete: 'name', autoFocus: true, placeholder: 'Ana Lima' })}
               {field('email', 'Work email', { type: 'email', autoComplete: 'email', placeholder: 'you@company.com' })}
-              {field('company', 'Company', { autoComplete: 'organization', placeholder: 'Acme' })}
+              {field('company', 'Company', { autoComplete: 'organization', placeholder: 'Your company' })}
 
               {error && (
                 <p id="signup-error" role="alert" className="text-sm text-danger">

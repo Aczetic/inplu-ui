@@ -15,7 +15,7 @@ import type { InviteRow } from '@/lib/types';
 import { timeAgo } from '@/lib/wording';
 import { FadeIn, staggerChild, staggerParent } from './motion';
 import { EmptyState, PageHeader } from './page-header';
-import { displayName, HygieneBadge, IsolationBadge, Score, StageBadge, StageProgress } from './status';
+import { DecisionBadge, displayName, HygieneBadge, IsolationBadge, Score, StageBadge, StageProgress } from './status';
 import { useCampaigns, useInvites } from './use-data';
 
 type Sort = 'activity' | 'score';
@@ -228,7 +228,10 @@ export function CandidatesTable() {
                   <TableCell className="max-w-44 truncate text-muted-foreground">{inv.role}</TableCell>
                   <TableCell>
                     <div className="flex flex-col items-start gap-1.5">
-                      <StageBadge stage={stage} />
+                      <span className="flex flex-wrap items-center gap-1">
+                        <StageBadge stage={stage} />
+                        {inv.decision && <DecisionBadge decision={inv.decision} decidedAt={inv.decidedAt} />}
+                      </span>
                       <StageProgress stage={stage} />
                     </div>
                   </TableCell>
@@ -279,6 +282,7 @@ export function CandidatesTable() {
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-1.5">
                     <StageBadge stage={stage} />
+                    {inv.decision && <DecisionBadge decision={inv.decision} decidedAt={inv.decidedAt} />}
                     {inv.report?.status === 'done' && (
                       <>
                         <HygieneBadge value={inv.report.secretHygiene} />

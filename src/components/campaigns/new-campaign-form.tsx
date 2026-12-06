@@ -5,7 +5,7 @@
 import { ArrowLeft, Check, Loader2 } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { cn } from 'cn';
 import { Button } from '@/components/ui/button';
@@ -14,7 +14,9 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { FadeIn } from '@/components/dashboard/motion';
 import { PageHeader, Panel } from '@/components/dashboard/page-header';
-import { invalidate } from '@/components/dashboard/use-data';
+import { invalidate, useCampaigns, useMe } from '@/components/dashboard/use-data';
+import { useSettled } from '@/components/dashboard/use-settled';
+import { roleSuggestions } from '@/lib/account';
 import { api } from '@/lib/api';
 import { CATEGORIES, DIMENSIONS, MIN_CAMPAIGN_DIMENSIONS, type CategoryId, type Dimension, type DimensionId } from '@/lib/rubric';
 
@@ -31,6 +33,13 @@ export function NewCampaignForm() {
   const [text, setText] = useState(DEFAULT_TEXT);
   const [chosen, setChosen] = useState<Set<DimensionId>>(() => new Set(DIMENSIONS.map((d) => d.id)));
   const [busy, setBusy] = useState(false);
+  // Role suggestions: the account's roles (Settings > Roles), then roles its campaigns already use.
+  const { me } = useMe();
+  const { campaigns } = useCampaigns();
+  const roles = useMemo(() => roleSuggestions(me?.roles ?? [], campaigns.map((c) => c.role)), [me, campaigns]);
+  // The preview follows the fields once typing pauses, so it doesn't flicker on every keystroke.
+  const [previewRole] = useSettled(role.trim());
+  const [previewText] = useSettled(text.trim());
 
   const tooFew = chosen.size < MIN_CAMPAIGN_DIMENSIONS;
 
@@ -93,16 +102,21 @@ export function NewCampaignForm() {
         <div className="min-w-0 space-y-6">
           <Panel title="The opening" bodyClassName="space-y-4 p-4 sm:p-5">
             <div className="space-y-1.5">
-              <Label htmlFor="campaign-name">Name</Label>
+              <Label htmlFor="campaign-name">Campaign Name</Label>
               <Input id="campaign-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Senior Backend Engineer, Q1" autoComplete="off" />
               <p className="text-xs text-muted-foreground">Only your team sees this.</p>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="campaign-role">Role</Label>
-              <Input id="campaign-role" value={role} onChange={(e) => setRole(e.target.value)} placeholder="Backend Engineer" autoComplete="off" />
+              <Input id="campaign-role" list="campaign-roles" value={role} onChange={(e) => setRole(e.target.value)} placeholder="Backend Engineer" autoComplete="off" />
+              <datalist id="campaign-roles">
+                {roles.map((r) => (
+                  <option key={r} value={r} />
+                ))}
+              </datalist>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="campaign-text">Text candidates see</Label>
+              <Label htmlFor="campaign-text">Message for the candidates</Label>
               <Textarea id="campaign-text" value={text} onChange={(e) => setText(e.target.value)} className="min-h-24" aria-describedby="campaign-text-help" />
               <p id="campaign-text-help" className="text-xs text-muted-foreground">
                 Shown on the downloads page, above the install steps, once campaign links go live.
@@ -156,9 +170,9 @@ export function NewCampaignForm() {
         <div className="space-y-4 lg:sticky lg:top-20">
           <Panel title="What candidates see" bodyClassName="space-y-2 p-4">
             <div className="rounded-lg border bg-background p-4">
-              <p className="text-xs text-muted-foreground">Your company</p>
-              <p className={cn('mt-0.5 font-semibold tracking-tight break-words', !role.trim() && 'text-muted-foreground')}>{role.trim() || 'Role'}</p>
-              {text.trim() && <p className="mt-2 text-sm leading-relaxed break-words whitespace-pre-line text-foreground/85">{text.trim()}</p>}
+              <p className="text-xs text-muted-foreground">{me?.company || 'Your company'}</p>
+              <p className={cn('mt-0.5 font-semibold tracking-tight break-words', !previewRole && 'text-muted-foreground')}>{previewRole || 'Role'}</p>
+              {previewText && <p className="mt-2 text-sm leading-relaxed break-words whitespace-pre-line text-foreground/85">{previewText}</p>}
               <div className="mt-4 space-y-1.5" aria-hidden>
                 <div className="h-2 w-24 rounded-full bg-muted" />
                 <div className="h-2 w-40 rounded-full bg-muted" />

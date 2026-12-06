@@ -18,6 +18,7 @@ export function SiteFooter() {
           title="Get started"
           links={[
             { href: '/start', label: 'Downloads' },
+            { href: '/status', label: 'Check your status' },
             { href: '/login', label: 'Sign in' },
             { href: `mailto:${CONTACT_EMAIL}`, label: 'Contact us' },
           ]}

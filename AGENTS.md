@@ -5,7 +5,7 @@ Read this, then `README.md`. The backend and its spec live in the `eval-backend`
 ## What this is
 
 A Next.js 16 app with three parts:
-- **Public:** the landing page (`/`) and the candidates' downloads page (`/start?code=…`, then `/start/claude-code`).
+- **Public:** the landing page (`/`), the candidates' downloads page (`/start?code=…`, then `/start/claude-code`) and their status page (`/status?code=…`: submitted or not, in review, decided).
 - **Recruiter dashboard:** `/dashboard/*`, with a sidebar.
 - **Sign-in:** `/login` and `/signup`: recruiter accounts with a code sent by email (live data), open with the mock; `/share/accept?token=…` for campaigns shared by email.
 
@@ -44,7 +44,7 @@ src/app/(marketing)/      landing page and /start (candidate)
 src/app/(app)/dashboard/  recruiter dashboard (sidebar layout, pages)
 src/app/login/, signup/   sign-in and sign-up (email, then the emailed code)
 src/app/share/accept/     a campaign shared by email: accept it, or sign in first
-src/app/api/              route handlers: auth (signup, code, verify), session (sign-out), admin (proxy to the backend)
+src/app/api/              route handlers: auth (signup, code, verify), session (sign-out), admin (proxy to the backend), status (the candidate's public status)
 src/proxy.ts              with live data, requires a session for /dashboard and /api/admin
 src/components/ui/        shadcn components (generated; change only through the shadcn CLI)
 src/components/{marketing,dashboard,candidate,campaigns,auth}/  page components
@@ -60,7 +60,9 @@ legacy/                   the previous plain-HTML UI, kept for reference
 - **No resend.** The backend has no resend-invite endpoint, so "Resend invite" says it isn't available with live data.
 - **Old reports.** The backend scores rubric v2 (the same nine ids as `src/lib/rubric.ts`). Reports made before that hold v1 scores, which show as "not scored".
 - **Campaign links.** A campaign is one opening with its own link and chosen rubric dimensions (`Campaign` in `src/lib/types.ts`); campaigns are live, but `/start` doesn't read the campaign link's `?c=` yet.
-- **Invite emails** (Brevo) aren't sent yet.
+- **Invite emails** (Brevo) aren't sent yet; with live data the Invites page says so ("created", not "sent"). Decision emails are sent by the backend.
+- **Settings** (`/dashboard/settings`) saves to `PATCH /admin/me`; its rules are in `src/lib/account.ts`. Team access is per campaign (Share), and there is no notifications section. No demo content outside `src/lib/mock/`: a section the API doesn't back isn't shown.
+- **Decisions** (eval-backend `docs/ACCOUNTS.md`, "Candidate decisions"): Move forward / Not selected on a submitted candidate's page; final, and emailed to the candidate when there's an address.
 - **Plugin download** comes from the backend (`NEXT_PUBLIC_API_URL` + `/downloads/inplu-plugin.zip`); the plugin's source lives in the backend repo (`plugin/`).
 
 <!-- BEGIN:nextjs-agent-rules -->

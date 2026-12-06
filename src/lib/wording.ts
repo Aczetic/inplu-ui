@@ -2,7 +2,7 @@
 // locations and tools (ported from the old UI's common.js). Pages never show a raw code.
 
 import { plural } from './stage';
-import type { ActivityEvent, Location } from './types';
+import type { ActivityEvent, Decision, Location } from './types';
 
 export const REJECT_REASONS: Record<string, string> = {
   too_large: 'Session too large to share',
@@ -49,6 +49,13 @@ type EventDetail = {
   sessions?: number;
   retry?: boolean;
   errorClass?: string;
+  decision?: Decision;
+};
+
+// A recruiter's decision on a candidate, as a short label (badges, the timeline).
+export const DECISION_LABEL: Record<Decision, string> = {
+  accepted: 'Moving forward',
+  rejected: 'Not selected',
 };
 
 // One event as a sentence. `problem` marks the ones shown in red.
@@ -73,6 +80,7 @@ export function describeEvent(e: Pick<ActivityEvent, 'kind' | 'detail'>): { text
     case 'analysis_done': return { text: 'Report ready' };
     case 'analysis_failed': return { text: 'Report failed', meta: errorWords(d.errorClass ?? null), problem: true };
     case 'invite_revoked': return { text: 'Invite revoked' };
+    case 'decision_made': return { text: d.decision === 'accepted' ? 'Marked as moving forward' : d.decision === 'rejected' ? 'Marked as not selected' : 'Decision made' };
     default: return { text: capitalize(String(e.kind).replace(/_/g, ' ')) };
   }
 }

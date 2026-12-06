@@ -1,12 +1,27 @@
 // The in-memory mock behind src/lib/api.ts. Same function names, arguments and return shapes as the
 // backend admin API (spec §7.2, §7.3, §10.5). Data lives in ./data.ts; changes (new invites, revokes,
-// retries, campaigns, shares) last until the module reloads. There is no sign-in with the mock: every
+// retries, campaigns, shares, decisions, settings) last until the module reloads. There is no sign-in with the mock: every
 // call acts for one demo account (ME in ./data.ts).
 
+import { checkAccountUpdate, cleanRoles } from '../account';
 import { chosenDimensions, MIN_CAMPAIGN_DIMENSIONS, overallScore } from '../rubric';
 import { canRetryReport, isFlagged } from '../stage';
-import type { ActivityEvent, Campaign, CampaignStatus, FeedEvent, InviteDetail, InviteRow, NewCampaign, ReportRow, User } from '../types';
-import { CAMPAIGNS, INVITES, LOADED_AT, ME, MOCK_IDS, findCampaign, findInvite, makeInvite, pushEvent, type MockCampaign, type MockInvite } from './data';
+import type {
+  AccountUpdate,
+  ActivityEvent,
+  Campaign,
+  CampaignStatus,
+  CandidateStatus,
+  Decision,
+  DecisionResult,
+  FeedEvent,
+  InviteDetail,
+  InviteRow,
+  NewCampaign,
+  ReportRow,
+  User,
+} from '../types';
+import { CAMPAIGNS, INVITES, LOADED_AT, ME, MOCK_IDS, findCampaign, findInvite, findInviteByCode, makeInvite, pushEvent, type MockCampaign, type MockInvite } from './data';
 
 // Errors carry the HTTP status, like a real fetch wrapper would.
 export class ApiError extends Error {
@@ -180,6 +195,8 @@ function toRow(inv: MockInvite): InviteRow {
     lastActivityAt: lastActivityAt(inv),
     report,
     campaignId: inv.campaignId,
+    decision: inv.decision,
+    decidedAt: inv.decidedAt,
   };
 }
 
@@ -330,6 +347,39 @@ export async function retryReport(inviteId: string): Promise<{ ok: true; status:
   return { ok: true, status: 'queued' };
 }
 
+// POST /admin/invites/:id/decision. Only once the candidate has submitted, and only once (409 otherwise).
+// The backend emails the candidate when there's an address; the mock sends nothing but answers the same.
+export async function decideInvite(id: string, decision: Decision): Promise<DecisionResult> {
+  await delay();
+  tick();
+  const inv = findInvite(id);
+  if (!inv) throw new ApiError(404, 'No candidate with this id.');
+  if (inv.decision) throw new ApiError(409, 'A decision was already made for this candidate.');
+  if (inv.status !== 'completed') throw new ApiError(409, 'A decision can be made once the candidate has submitted.');
+  const now = nowIso();
+  inv.decision = decision;
+  inv.decidedAt = now;
+  pushEvent(inv, 'decision_made', { decision }, now);
+  return { ok: true, decision, decidedAt: now, emailed: Boolean(inv.candidateEmail) };
+}
+
+// GET /v0/invites/:code/status (public): what the candidate sees on /status. null for an unknown code
+// (the backend answers 404). Never scores or names.
+export async function getCandidateStatus(code: string): Promise<CandidateStatus | null> {
+  await delay();
+  tick();
+  const inv = findInviteByCode(code.trim().toUpperCase());
+  if (!inv) return null;
+  const expired = inv.status === 'expired' || (inv.status !== 'completed' && Date.parse(inv.expiresAt) < Date.now());
+  let state: CandidateStatus['state'] = 'not_started';
+  if (inv.status === 'revoked') state = 'revoked';
+  else if (inv.decision === 'accepted') state = 'accepted';
+  else if (inv.decision === 'rejected') state = 'not_selected';
+  else if (inv.status === 'completed') state = 'in_review';
+  else if (expired) state = 'expired';
+  return { role: inv.role || null, company: ME.company || null, state };
+}
+
 // Not in the backend yet: sends the invite email again. 409 once the invite is closed.
 export async function resendInvite(id: string): Promise<{ ok: true }> {
   await delay();
@@ -353,6 +403,21 @@ export async function resendInvite(id: string): Promise<{ ok: true }> {
 // GET /admin/me: the demo account.
 export async function getMe(): Promise<User> {
   await delay();
+  return clone(ME);
+}
+
+// PATCH /admin/me: changes the demo account's settings until the page reloads. 400 for a field that breaks
+// the rules in src/lib/account.ts.
+export async function updateMe(update: AccountUpdate): Promise<User> {
+  await delay();
+  const problem = checkAccountUpdate(update);
+  if (problem) throw new ApiError(400, problem);
+  if (update.name !== undefined) ME.name = update.name.trim();
+  if (update.company !== undefined) ME.company = update.company.trim();
+  if (update.website !== undefined) ME.website = update.website?.trim() || null;
+  if (update.replyTo !== undefined) ME.replyTo = update.replyTo?.trim().toLowerCase() || null;
+  if (update.inviteTtlDays !== undefined) ME.inviteTtlDays = update.inviteTtlDays;
+  if (update.roles !== undefined) ME.roles = cleanRoles(update.roles);
   return clone(ME);
 }
 
