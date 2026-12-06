@@ -25,7 +25,7 @@ const FAQ: FaqItem[] = [
   },
   {
     question: 'Can I choose which sessions to share?',
-    answer: 'Yes. You can share all of them or go through them one by one. Sessions you don’t pick are never uploaded.',
+    answer: 'Yes. You can share all of them, type the numbers of the ones you want, or go through them one by one. Sessions you don’t pick are never uploaded.',
   },
   {
     question: 'What if a session contains a secret?',
