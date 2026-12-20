@@ -3,8 +3,9 @@
 // A 1–5 score as a thin bar coloured by the score (red low, green high).
 // It grows in from the left when first seen, or straight away with `immediate` (for content that is
 // already on screen when the page loads, like the hero), and animates whenever the score changes.
-import { motion, useInView, useReducedMotion } from 'motion/react';
+import { motion, useInView } from 'motion/react';
 import { useRef } from 'react';
+import { useReduceMotion } from '@/components/marketing/scene-kit';
 import { scoreColor } from '@/lib/score-color';
 import { cn } from '@/lib/utils';
 
@@ -19,7 +20,7 @@ type ScoreBarProps = {
 export function ScoreBar({ label, score, delay = 0, immediate = false, className }: ScoreBarProps) {
   const ref = useRef<HTMLDivElement>(null);
   const seen = useInView(ref, { once: true, amount: 0.3 });
-  const reduce = useReducedMotion();
+  const reduce = useReduceMotion();
   const show = immediate || seen || reduce;
 
   return (

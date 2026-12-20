@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { NAV_LINKS } from '@/components/marketing/nav-links';
 import { Wordmark } from '@/components/marketing/wordmark';
-import { PRODUCT_NAME, CONTACT_EMAIL } from '@/lib/brand';
+import { PRODUCT_NAME, CONTACT_EMAIL, LINKEDIN_URL } from '@/lib/brand';
 
 export function SiteFooter() {
   return (
@@ -10,7 +10,7 @@ export function SiteFooter() {
         <div className="space-y-3">
           <Wordmark />
           <p className="max-w-xs text-sm text-muted-foreground">
-            We help companies screen and hire engineers by looking at real work they’ve already done with coding agents.
+            We help companies hire by looking at real work candidates have already done with AI, then run the rounds that follow.
           </p>
         </div>
         <FooterColumn title="Product" links={NAV_LINKS} />
@@ -21,6 +21,7 @@ export function SiteFooter() {
             { href: '/status', label: 'Check your status' },
             { href: '/login', label: 'Sign in' },
             { href: `mailto:${CONTACT_EMAIL}`, label: 'Contact us' },
+            { href: LINKEDIN_URL, label: 'LinkedIn' },
           ]}
         />
       </div>
@@ -36,8 +37,8 @@ function FooterColumn({ title, links }: { title: string; links: { href: string; 
       <ul className="mt-3 space-y-2 text-sm">
         {links.map((link) => (
           <li key={link.href}>
-            {link.href.startsWith('mailto:') ? (
-              <a href={link.href} className="hover:underline hover:underline-offset-4">
+            {link.href.startsWith('mailto:') || link.href.startsWith('https:') ? (
+              <a href={link.href} className="hover:underline hover:underline-offset-4" {...(link.href.startsWith('https:') && { target: '_blank', rel: 'noreferrer' })}>
                 {link.label}
               </a>
             ) : (

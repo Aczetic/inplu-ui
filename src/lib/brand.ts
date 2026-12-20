@@ -1,8 +1,9 @@
 // Product name and everything candidates type, in one place. Rename the product here.
 
 export const PRODUCT_NAME = 'Inplu';
-export const PRODUCT_TAGLINE = 'Hiring signal from how engineers work with coding agents';
+export const PRODUCT_TAGLINE = 'Hiring signal from the real work candidates do with AI';
 export const CONTACT_EMAIL = 'contact@inplu.site';
+export const LINKEDIN_URL = 'https://www.linkedin.com/company/inplu';
 
 // The backend's public address (NEXT_PUBLIC_API_URL). It serves the plugin download.
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000';

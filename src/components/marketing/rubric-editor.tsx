@@ -1,0 +1,216 @@
+'use client';
+
+// "Fit the rubric to the role" on the landing page: role chips above a rubric window. For each role the
+// window plays the same edit: one dimension's weight goes up, one that doesn't fit is dropped, and the
+// team's own dimension is typed in. The chips move on by themselves (paused while hovered or off screen)
+// and can be clicked. Dimension names and descriptions come from src/lib/rubric.ts.
+import { AnimatePresence, motion, useInView } from 'motion/react';
+import { Check } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { appear, Frame, useAutoAdvance, usePhase, useReduceMotion, useTyped } from '@/components/marketing/scene-kit';
+import { dimension, type DimensionId } from '@/lib/rubric';
+import { cn } from '@/lib/utils';
+
+const ROLE_MS = 7000;
+
+type RoleEdit = {
+  role: string;
+  opening: string;
+  dimensions: DimensionId[];
+  raise: { id: DimensionId; to: number };
+  drop: DimensionId;
+  own: { name: string; measures: string };
+};
+
+// Made up, but each edit is one a team hiring for that role would plausibly make.
+const ROLES: RoleEdit[] = [
+  {
+    role: 'Engineering',
+    opening: 'Backend Engineer',
+    dimensions: ['rootCauseReasoning', 'verification', 'codebaseNavigation', 'tradeOffs'],
+    raise: { id: 'verification', to: 2 },
+    drop: 'tradeOffs',
+    own: { name: 'Tests before the fix', measures: 'Writes a failing test before changing the code.' },
+  },
+  {
+    role: 'Product',
+    opening: 'Product Manager',
+    dimensions: ['problemFraming', 'contextAndConstraints', 'codebaseNavigation', 'tradeOffs'],
+    raise: { id: 'problemFraming', to: 2 },
+    drop: 'codebaseNavigation',
+    own: { name: 'User needs into specs', measures: 'Turns what users ask for into a clear brief.' },
+  },
+  {
+    role: 'Design',
+    opening: 'Product Designer',
+    dimensions: ['problemFraming', 'criticalReview', 'codebaseNavigation', 'understanding'],
+    raise: { id: 'criticalReview', to: 1.5 },
+    drop: 'codebaseNavigation',
+    own: { name: 'Design system fit', measures: 'Keeps the agent to the team’s components and tokens.' },
+  },
+  {
+    role: 'Finance',
+    opening: 'Financial Analyst',
+    dimensions: ['verification', 'criticalReview', 'codebaseNavigation', 'contextAndConstraints'],
+    raise: { id: 'verification', to: 2 },
+    drop: 'codebaseNavigation',
+    own: { name: 'Numbers against the source', measures: 'Checks every figure the agent gives against the data.' },
+  },
+  {
+    role: 'Data',
+    opening: 'Data Analyst',
+    dimensions: ['rootCauseReasoning', 'verification', 'scopeControl', 'problemFraming'],
+    raise: { id: 'rootCauseReasoning', to: 1.5 },
+    drop: 'scopeControl',
+    own: { name: 'Questions the data', measures: 'Looks for gaps and odd values before trusting a result.' },
+  },
+  {
+    role: 'Operations',
+    opening: 'Operations Lead',
+    dimensions: ['problemFraming', 'scopeControl', 'codebaseNavigation', 'direction'],
+    raise: { id: 'scopeControl', to: 1.5 },
+    drop: 'codebaseNavigation',
+    own: { name: 'Follows the runbook', measures: 'Works to the written process, and updates it when it changes.' },
+  },
+];
+
+export function RubricEditor() {
+  const ref = useRef<HTMLDivElement>(null);
+  const inView = useInView(ref, { amount: 0.4 });
+  const reduce = useReduceMotion();
+  const [hovered, setHovered] = useState(false);
+  const running = inView && !hovered && !reduce;
+  const [index, setIndex] = useAutoAdvance(ROLES.length, ROLE_MS, running);
+  // Bumped each time the window scrolls into view, so the edit replays instead of having finished unseen.
+  const [replay, setReplay] = useState(0);
+
+  return (
+    <motion.div
+      ref={ref}
+      onViewportEnter={() => setReplay((n) => n + 1)}
+      viewport={{ amount: 0.4 }}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
+      <div className="flex flex-wrap gap-2" role="group" aria-label="Example roles">
+        {ROLES.map((r, i) => {
+          const active = i === index;
+          return (
+            <button
+              key={r.role}
+              type="button"
+              onClick={() => setIndex(i)}
+              aria-pressed={active}
+              className={cn(
+                'relative overflow-hidden rounded-full border px-3.5 py-1.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                active ? 'border-foreground bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              {r.role}
+              {/* How long until the next role: a thin line that fills along the bottom of the active chip. */}
+              {active && running && (
+                <motion.span
+                  key={`${index}-${replay}`}
+                  aria-hidden
+                  className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-background/60"
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{ duration: ROLE_MS / 1000, ease: 'linear' }}
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="relative mt-5 h-[440px] sm:h-[400px]">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={`${index}-${replay}`}
+            className="absolute inset-0"
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+          >
+            <RoleScene edit={ROLES[index]} />
+          </motion.div>
+        </AnimatePresence>
+      </div>
+    </motion.div>
+  );
+}
+
+function RoleScene({ edit }: { edit: RoleEdit }) {
+  // weight goes up → the drop is marked → it collapses → the team's own dimension types in → saved
+  const phase = usePhase([700, 1700, 2400, 2800, 4600]);
+  const name = useTyped(edit.own.name, phase >= 4);
+  const rows = edit.dimensions.filter((id) => id !== edit.drop || phase < 3);
+
+  return (
+    <Frame title={`Rubric · ${edit.opening}`} className="max-w-none">
+      <ul className="space-y-1.5">
+        <AnimatePresence initial={false}>
+          {rows.map((id) => {
+            const d = dimension(id);
+            const dropping = id === edit.drop && phase >= 2;
+            const raised = id === edit.raise.id && phase >= 1;
+            return (
+              <motion.li
+                key={id}
+                layout
+                className={cn('flex items-center gap-3 rounded-md border px-3 py-2 transition-opacity duration-300', dropping && 'opacity-45')}
+                exit={{ opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0, marginTop: 0, transition: { duration: 0.35 } }}
+              >
+                <span className="min-w-0 flex-1">
+                  <span className={cn('block truncate text-sm font-medium', dropping && 'line-through')}>{d?.name}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{d?.measures}</span>
+                </span>
+                {dropping ? (
+                  <span className="shrink-0 text-xs text-muted-foreground">Dropped</span>
+                ) : (
+                  <WeightPill weight={raised ? edit.raise.to : 1} pulse={raised} />
+                )}
+              </motion.li>
+            );
+          })}
+          {phase >= 4 && (
+            <motion.li key="own" layout {...appear} className="flex items-center gap-3 rounded-md border border-dashed px-3 py-2">
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-2">
+                  <span className="truncate text-sm font-medium">
+                    {name}
+                    {name.length < edit.own.name.length && <span className="ml-0.5 inline-block h-3.5 w-px animate-pulse bg-foreground align-middle" />}
+                  </span>
+                  <span className="hidden shrink-0 rounded-[4px] bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground sm:inline">Your dimension</span>
+                </span>
+                <span className="block truncate text-xs text-muted-foreground">{edit.own.measures}</span>
+              </span>
+              <WeightPill weight={1} />
+            </motion.li>
+          )}
+        </AnimatePresence>
+      </ul>
+      <div className="mt-3 h-5 text-xs">
+        {phase >= 5 && (
+          <motion.p {...appear} className="flex items-center gap-2">
+            <Check aria-hidden className="size-3.5 text-success" />
+            Saved. Reports already written keep the rubric they were scored with.
+          </motion.p>
+        )}
+      </div>
+    </Frame>
+  );
+}
+
+function WeightPill({ weight, pulse = false }: { weight: number; pulse?: boolean }) {
+  return (
+    <motion.span
+      className={cn('shrink-0 rounded-full border px-2 py-0.5 text-[11px] tabular-nums transition-colors', pulse && 'border-foreground')}
+      animate={pulse ? { scale: [1, 1.15, 1] } : {}}
+      transition={{ duration: 0.35 }}
+    >
+      Weight {weight}
+    </motion.span>
+  );
+}

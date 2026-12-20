@@ -11,6 +11,7 @@
 import { AnimatePresence, motion, useInView, useReducedMotion } from 'motion/react';
 import { Check, MousePointer2 } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { appear, Frame, usePhase, useTyped } from '@/components/marketing/scene-kit';
 import { ScoreBar } from '@/components/marketing/score-bar';
 import { scrollToCenter, slowScrollWhileCentred } from '@/components/marketing/smooth-scroll';
 import { StatusBadge } from '@/components/marketing/status-badge';
@@ -58,7 +59,7 @@ const STEPS = [
   },
   {
     title: 'Plan the next round',
-    body: 'Every report comes with interview questions drawn from the candidate’s own work, the key decisions they made with the agent, and what your company builds. Or have us run a first AI interview and add the answers to the report.',
+    body: 'Every report comes with questions drawn from the candidate’s own work and what your company builds. Turn them into a live working round, or an AI interview that adds its answers to the report.',
     Scene: NextRoundScene,
   },
 ];
@@ -212,45 +213,6 @@ export function HowItWorksSteps() {
     </motion.div>
   );
 }
-
-// The scene's phase: 0 at the start, then 1, 2, … at each time in `at` (milliseconds after it appears).
-// With reduced motion the last phase shows straight away.
-function usePhase(at: number[]) {
-  const reduce = useReducedMotion();
-  const [phase, setPhase] = useState(0);
-  useEffect(() => {
-    if (reduce) return;
-    const timers = at.map((ms, i) => setTimeout(() => setPhase(i + 1), ms));
-    return () => timers.forEach(clearTimeout);
-    // `at` is a constant per scene
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reduce]);
-  return reduce ? at.length : phase;
-}
-
-// `text` typed out one character at a time once `start` is true; all of it at once with reduced motion.
-function useTyped(text: string, start: boolean) {
-  const reduce = useReducedMotion();
-  const [count, setCount] = useState(0);
-  useEffect(() => {
-    if (!start || reduce) return;
-    const timer = setInterval(() => setCount((n) => (n >= text.length ? n : n + 1)), 35);
-    return () => clearInterval(timer);
-  }, [start, reduce, text]);
-  return reduce ? text : text.slice(0, count);
-}
-
-// A window frame for the scenes: a title bar and a body.
-function Frame({ title, children, className }: { title: string; children: React.ReactNode; className?: string }) {
-  return (
-    <div className={cn('w-full max-w-md overflow-hidden rounded-xl border bg-background shadow-[0_24px_48px_-28px_rgb(0_0_0/0.35)]', className)}>
-      <div className="flex h-9 items-center border-b px-4 text-xs text-muted-foreground">{title}</div>
-      <div className="p-4 sm:p-5">{children}</div>
-    </div>
-  );
-}
-
-const appear = { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.3 } };
 
 // Step 1: the client's careers page → click "Apply" → our downloads page in the client's name → email → code sent.
 const EMAIL = 'alex.morgan@example.com';
@@ -426,7 +388,8 @@ function ReportScene() {
   );
 }
 
-// Step 4: questions drawn from the candidate's work and the client's product, then the AI interview switch.
+// Step 4: questions drawn from the candidate's work and the client's product, then the two rounds built
+// from them switch on: a live working round, then an AI interview.
 const QUESTIONS = [
   {
     text: 'In session 3 you rejected the agent’s fix and found the real cause. How did you know its explanation was wrong?',
@@ -439,7 +402,7 @@ const QUESTIONS = [
 ];
 
 function NextRoundScene() {
-  const phase = usePhase([250, 900, 1800]);
+  const phase = usePhase([250, 900, 1800, 2400]);
   return (
     <Frame title="Next round · Alex Morgan">
       <ul className="space-y-2">
@@ -454,18 +417,24 @@ function NextRoundScene() {
           ),
         )}
       </ul>
-      <div className="mt-3 flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
-        <span>
-          <span className="block text-sm font-medium">Run a first AI interview</span>
-          <span className="block text-xs text-muted-foreground">Answers are added to this report</span>
-        </span>
-        <span
-          aria-hidden
-          className={cn('flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors duration-300', phase >= 3 ? 'bg-foreground' : 'bg-muted')}
-        >
-          <motion.span className="size-4 rounded-full bg-background shadow-sm" animate={{ x: phase >= 3 ? 16 : 0 }} transition={{ duration: 0.25 }} />
-        </span>
+      <div className="mt-3 space-y-2">
+        <Toggle title="Live working round" detail="Built from session 3, with your interviewer" on={phase >= 3} />
+        <Toggle title="AI interview" detail="Answers are added to this report" on={phase >= 4} />
       </div>
     </Frame>
+  );
+}
+
+function Toggle({ title, detail, on }: { title: string; detail: string; on: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2.5">
+      <span>
+        <span className="block text-sm font-medium">{title}</span>
+        <span className="block text-xs text-muted-foreground">{detail}</span>
+      </span>
+      <span aria-hidden className={cn('flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors duration-300', on ? 'bg-foreground' : 'bg-muted')}>
+        <motion.span className="size-4 rounded-full bg-background shadow-sm" animate={{ x: on ? 16 : 0 }} transition={{ duration: 0.25 }} />
+      </span>
+    </div>
   );
 }
