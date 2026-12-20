@@ -10,13 +10,14 @@ let lenis: Lenis | null = null;
 let slowZone: { el: HTMLElement; factor: number } | null = null;
 
 // Starts smooth scrolling and returns a function that stops it. In-page links (#how-it-works) scroll
-// smoothly too, leaving room for the 56 px sticky header.
+// smoothly too. Lenis already honours each section's scroll-margin-top (scroll-mt-16, room for the 56 px
+// sticky header), so no extra offset: links land where they do with reduced motion.
 // lerp: how quickly the page catches up with a swipe (lower = smoother). wheelMultiplier: how far one
 // wheel or trackpad swipe travels (below 1 = a little less than the browser would).
 export function startSmoothScroll(): () => void {
   lenis = new Lenis({
     autoRaf: true,
-    anchors: { offset: -64 },
+    anchors: true,
     lerp: 0.07,
     wheelMultiplier: 0.8,
     // Lenis reads every wheel or touch movement here before adding it to the scroll target.

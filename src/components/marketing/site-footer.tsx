@@ -10,7 +10,7 @@ export function SiteFooter() {
         <div className="space-y-3">
           <Wordmark />
           <p className="max-w-xs text-sm text-muted-foreground">
-            We help companies hire by looking at real work candidates have already done with AI, then run the rounds that follow.
+            We help companies hire by looking at real work candidates have already done with AI, and build the rounds that follow from it.
           </p>
         </div>
         <FooterColumn title="Product" links={NAV_LINKS} />

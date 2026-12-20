@@ -1,8 +1,8 @@
 'use client';
 
 // The small pieces the landing page's animated product scenes are built from: timed phases, typed text,
-// a window frame, and chat bubbles with typing dots. Every scene shows its final state with reduced motion,
-// and replays when its parent remounts it (a new `key`).
+// a window frame, and chat bubbles with typing dots. Every scene waits until it is first seen, shows its
+// final state with reduced motion, and replays when its parent remounts it (a new `key`, see useEntries).
 import { motion } from 'motion/react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { cn } from '@/lib/utils';
@@ -12,30 +12,44 @@ const REDUCE = '(prefers-reduced-motion: reduce)';
 // True when the visitor asks for less motion. False while the page hydrates, as on the server, so a scene
 // first renders the same markup the server sent, then jumps to its final state. (motion's own
 // useReducedMotion reads the setting in the very first render, which made the markup differ.)
+// The store functions live out here so React doesn't re-subscribe on every render.
+function subscribeReduce(onChange: () => void) {
+  const mql = window.matchMedia(REDUCE);
+  mql.addEventListener('change', onChange);
+  return () => mql.removeEventListener('change', onChange);
+}
+const reduceNow = () => window.matchMedia(REDUCE).matches;
+const reduceOnServer = () => false;
+
 export function useReduceMotion() {
-  return useSyncExternalStore(
-    (onChange) => {
-      const mql = window.matchMedia(REDUCE);
-      mql.addEventListener('change', onChange);
-      return () => mql.removeEventListener('change', onChange);
-    },
-    () => window.matchMedia(REDUCE).matches,
-    () => false,
-  );
+  return useSyncExternalStore(subscribeReduce, reduceNow, reduceOnServer);
+}
+
+// How many times a scene has scrolled into view, to use in its `key`: 0 until it is first seen, so nothing
+// plays off screen, then one more on each entry so it replays. With reduced motion it stays at 0, so the
+// scene shows its final state once and never remounts (or blinks) on entry. Pass `enter` to the wrapper's
+// onViewportEnter.
+export function useEntries() {
+  const reduce = useReduceMotion();
+  const [entries, setEntries] = useState(0);
+  const enter = () => {
+    if (!reduce) setEntries((n) => n + 1);
+  };
+  return [entries, enter] as const;
 }
 
 // The scene's phase: 0 at the start, then 1, 2, … at each time in `at` (milliseconds after it appears).
-// With reduced motion the last phase shows straight away.
-export function usePhase(at: number[]) {
+// While `idle` (not seen yet) it stays at 0. With reduced motion the last phase shows straight away.
+export function usePhase(at: number[], idle = false) {
   const reduce = useReduceMotion();
   const [phase, setPhase] = useState(0);
   useEffect(() => {
-    if (reduce) return;
+    if (reduce || idle) return;
     const timers = at.map((ms, i) => setTimeout(() => setPhase(i + 1), ms));
     return () => timers.forEach(clearTimeout);
     // `at` is a constant per scene
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reduce]);
+  }, [reduce, idle]);
   return reduce ? at.length : phase;
 }
 
@@ -43,11 +57,13 @@ export function usePhase(at: number[]) {
 export function useTyped(text: string, start: boolean) {
   const reduce = useReduceMotion();
   const [count, setCount] = useState(0);
+  const done = count >= text.length;
   useEffect(() => {
-    if (!start || reduce) return;
-    const timer = setInterval(() => setCount((n) => (n >= text.length ? n : n + 1)), 35);
+    // Stops once the whole text is typed.
+    if (!start || reduce || done) return;
+    const timer = setInterval(() => setCount((n) => Math.min(text.length, n + 1)), 35);
     return () => clearInterval(timer);
-  }, [start, reduce, text]);
+  }, [start, reduce, text, done]);
   return reduce ? text : text.slice(0, count);
 }
 
@@ -64,16 +80,17 @@ export function Frame({ title, children, className }: { title: React.ReactNode; 
 // A line or row fading up into place.
 export const appear = { initial: { opacity: 0, y: 6 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.3 } };
 
-// A chat message that grows out of its corner, like a message arriving.
-export function Bubble({ side, who, children }: { side: 'left' | 'right'; who: string; children: React.ReactNode }) {
+// A chat message that grows out of its corner, like a message arriving. `still` shows it in place without
+// the arrival (for a hidden copy that holds the chat's final height).
+export function Bubble({ side, who, still = false, children }: { side: 'left' | 'right'; who: string; still?: boolean; children: React.ReactNode }) {
   return (
     <motion.div
-      layout
+      layout={!still}
       className={cn(
         'max-w-[88%] px-4 py-3',
         side === 'left' ? 'origin-top-left rounded-2xl rounded-tl-sm bg-muted' : 'ml-auto origin-top-right rounded-2xl rounded-tr-sm border',
       )}
-      initial={{ opacity: 0, scale: 0.85, y: 8 }}
+      initial={still ? false : { opacity: 0, scale: 0.85, y: 8 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
       transition={{ type: 'spring', stiffness: 380, damping: 28 }}
     >
@@ -106,13 +123,42 @@ export function Typing({ side }: { side: 'left' | 'right' }) {
   );
 }
 
-// Tabs or chips that move on by themselves every `ms` while `running`; picking one restarts its timer.
-export function useAutoAdvance(count: number, ms: number, running: boolean) {
+// Tabs or chips that move on by themselves every `ms` while `inView`. They pause while a mouse is over the
+// block or keyboard focus is inside it, and stop for good once someone picks one (so nothing moves that the
+// visitor can't stop: WCAG 2.2.2). Picking any item, even the active one, bumps `nonce` so its scene replays.
+// Spread `rootProps` on the block's root element.
+export function useAutoAdvance(count: number, ms: number, inView: boolean) {
+  const reduce = useReduceMotion();
   const [index, setIndex] = useState(0);
+  const [nonce, setNonce] = useState(0);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [picked, setPicked] = useState(false);
+  const running = inView && !hovered && !focused && !picked && !reduce;
+
   useEffect(() => {
     if (!running) return;
     const timer = setTimeout(() => setIndex((i) => (i + 1) % count), ms);
     return () => clearTimeout(timer);
   }, [running, index, count, ms]);
-  return [index, setIndex] as const;
+
+  function pick(i: number) {
+    setIndex(i);
+    setNonce((n) => n + 1);
+    setPicked(true);
+  }
+
+  const rootProps = {
+    // Only a real mouse: a tap on a touch screen also sends pointerenter, but never a pointerleave.
+    onPointerEnter: (e: React.PointerEvent) => e.pointerType === 'mouse' && setHovered(true),
+    onPointerLeave: (e: React.PointerEvent) => e.pointerType === 'mouse' && setHovered(false),
+    // Keyboard focus only (a mouse click focuses a button too, but the click already stops it for good).
+    onFocus: (e: React.FocusEvent) => setFocused(e.target.matches(':focus-visible')),
+    // Moving focus from one item to another inside the block isn't leaving it.
+    onBlur: (e: React.FocusEvent) => {
+      if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false);
+    },
+  };
+
+  return { index, nonce, running, pick, rootProps };
 }

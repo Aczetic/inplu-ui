@@ -11,11 +11,12 @@
 import { AnimatePresence, motion, useInView, useReducedMotion } from 'motion/react';
 import { Check, MousePointer2 } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ALEX_REPORT } from '@/components/marketing/demo-report';
 import { appear, Frame, usePhase, useTyped } from '@/components/marketing/scene-kit';
 import { ScoreBar } from '@/components/marketing/score-bar';
 import { scrollToCenter, slowScrollWhileCentred } from '@/components/marketing/smooth-scroll';
 import { StatusBadge } from '@/components/marketing/status-badge';
-import { dimension, overallScore, type DimensionId } from '@/lib/rubric';
+import { dimension } from '@/lib/rubric';
 import { scoreColor } from '@/lib/score-color';
 import { cn } from '@/lib/utils';
 
@@ -49,7 +50,7 @@ const STEPS = [
   },
   {
     title: 'They share real work',
-    body: 'The candidate installs one plugin for their coding agent and chooses which past sessions to share. Nothing leaves their machine unless they pick it, and secrets are removed before anything is stored.',
+    body: 'The candidate installs one plugin for their AI agent and chooses which past sessions to share. Nothing leaves their machine unless they pick it, and secrets are removed before anything is stored.',
     Scene: ShareScene,
   },
   {
@@ -59,7 +60,7 @@ const STEPS = [
   },
   {
     title: 'Plan the next round',
-    body: 'Every report comes with questions drawn from the candidate’s own work and what your company builds. Turn them into a live working round, or an AI interview that adds its answers to the report.',
+    body: 'Every report comes with questions drawn from the candidate’s own work and what your company builds. Turn them into a live working round, or an AI interview that adds the candidate’s answers to the report.',
     Scene: NextRoundScene,
   },
 ];
@@ -187,8 +188,9 @@ export function HowItWorksSteps() {
       </ol>
 
       <div className="order-1 lg:order-2">
-        {/* lg:sticky keeps the stage centred in the window (430 px tall) while the steps scroll past. */}
-        <div className="relative h-[500px] overflow-hidden rounded-2xl border bg-card sm:h-[430px] lg:sticky lg:top-[calc(50vh-215px)]">
+        {/* lg:sticky keeps the stage centred in the window (430 px tall) while the steps scroll past. Below 375 px
+            step 4's window wraps to 546 px, so the stage is taller there. */}
+        <div className="relative h-[500px] overflow-hidden rounded-2xl border bg-card max-[374px]:h-[588px] sm:h-[430px] lg:sticky lg:top-[calc(50vh-215px)]">
           <div
             aria-hidden
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-[size:18px_18px] opacity-60"
@@ -338,16 +340,11 @@ function ShareScene() {
   );
 }
 
-// Step 3: a report scored on the opening's own rubric (5 dimensions chosen by the client).
-const REPORT_DIMENSIONS: DimensionId[] = ['rootCauseReasoning', 'criticalReview', 'verification', 'scopeControl', 'direction'];
-const REPORT_SCORES: Partial<Record<DimensionId, number>> = {
-  rootCauseReasoning: 5,
-  criticalReview: 4.5,
-  verification: 2,
-  scopeControl: 3,
-  direction: 4,
-};
-const REPORT_OVERALL = overallScore(REPORT_SCORES, REPORT_DIMENSIONS) ?? 0;
+// Step 3: a report scored on the opening's own rubric (5 dimensions chosen by the client). The scores live
+// in demo-report.ts, so the team view's pipeline shows Alex with the same overall.
+const REPORT_DIMENSIONS = ALEX_REPORT.dimensions;
+const REPORT_SCORES = ALEX_REPORT.scores;
+const REPORT_OVERALL = ALEX_REPORT.overall;
 
 function ReportScene() {
   const phase = usePhase([1500, 2000]);

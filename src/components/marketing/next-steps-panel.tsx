@@ -1,8 +1,8 @@
 'use client';
 
 // The "Know what to ask next" panel on the landing page. When it scrolls into view, the questions appear
-// one by one, and the interview on the right plays like a real chat: a typing indicator, the interviewer's
-// question, the candidate typing, their answer, then the note that a summary went into the report.
+// one by one, and the AI interview on the right plays like a real chat: a typing indicator, the AI
+// interviewer's question, the candidate typing, their answer, then the note that a summary went into the report.
 // It plays once. With reduced motion everything shows straight away.
 import { AnimatePresence, motion, useInView } from 'motion/react';
 import { Check } from 'lucide-react';
@@ -45,7 +45,7 @@ export function NextStepsPanel() {
     <div ref={ref} className="grid divide-y overflow-hidden rounded-2xl border bg-card md:grid-cols-2 md:divide-x md:divide-y-0">
       <div className="p-6 sm:p-8">
         <p className="text-sm text-muted-foreground">In every report</p>
-        <h3 className="mt-1 text-lg font-semibold tracking-tight">Questions for the live round</h3>
+        <h3 className="mt-1 text-lg font-semibold tracking-tight">Questions for the next round</h3>
         <p className="mt-2 text-[15px] leading-relaxed text-pretty text-muted-foreground">
           Tied to moments in the candidate’s sessions: where they were strong, and where to push.
         </p>
@@ -76,18 +76,17 @@ export function NextStepsPanel() {
       </div>
 
       <div className="p-6 sm:p-8">
-        <p className="text-sm text-muted-foreground">Before you meet them</p>
-        <h3 className="mt-1 text-lg font-semibold tracking-tight">A first interview, run by us</h3>
+        <p className="text-sm text-muted-foreground">AI interview</p>
+        <h3 className="mt-1 text-lg font-semibold tracking-tight">Their answers, in the report</h3>
         <p className="mt-2 text-[15px] leading-relaxed text-pretty text-muted-foreground">
-          We talk to each candidate about their own sessions and add what they said to the report, so you meet the right people already
-          knowing where they stand.
+          An AI interview asks each candidate about their own sessions and adds what they said to the report.
         </p>
         {/* Fixed height, so the panel doesn't grow as the messages arrive. */}
         <div className="mt-6 flex min-h-[248px] flex-col gap-3" aria-label="Example from an interview">
           <AnimatePresence initial={false}>
             {between(CHAT.interviewerTyping, CHAT.interviewer) && <Typing key="t1" side="left" />}
             {at(CHAT.interviewer) && (
-              <Bubble key="q" side="left" who="Interviewer">
+              <Bubble key="q" side="left" who="AI interviewer">
                 In session 2 the agent suggested a longer timeout. You said no. Why?
               </Bubble>
             )}

@@ -16,6 +16,23 @@ export const DEMO_SCORES: Record<DimensionId, number> = {
 
 export const DEMO_OVERALL = overallScore(DEMO_SCORES) ?? 0;
 
+// Alex Morgan, the candidate in "How it works": a report on the 5 dimensions the client chose for a Senior
+// Backend Engineer opening. The team view's pipeline shows the same overall score.
+const ALEX_DIMENSIONS: DimensionId[] = ['rootCauseReasoning', 'criticalReview', 'verification', 'scopeControl', 'direction'];
+const ALEX_SCORES: Partial<Record<DimensionId, number>> = {
+  rootCauseReasoning: 5,
+  criticalReview: 4.5,
+  verification: 2,
+  scopeControl: 3,
+  direction: 4,
+};
+export const ALEX_REPORT = {
+  role: 'Senior Backend Engineer',
+  dimensions: ALEX_DIMENSIONS,
+  scores: ALEX_SCORES,
+  overall: overallScore(ALEX_SCORES, ALEX_DIMENSIONS) ?? 0,
+};
+
 export const DEMO_FOLLOW_UP =
   'Tests were often run only at the end of a change. How would you check a fix for an intermittent failure before you merge it?';
 

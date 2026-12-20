@@ -1,4 +1,4 @@
-// "What you get" visual: a fuller report with grouped scores, a remark, evidence, a follow-up question, a
+// "What you get" visual: a fuller report with grouped scores, a remark, evidence, a question for the next round, a
 // security flag and the "Ask about this candidate" chat.
 import { EyeOff, MessageSquareText, Quote } from 'lucide-react';
 import { DEMO_FOLLOW_UP, DEMO_OVERALL, DEMO_SCORES } from '@/components/marketing/demo-report';
@@ -55,13 +55,13 @@ export function ReportPreview() {
           </p>
           <p className="mt-2 text-sm text-pretty">
             <span className="text-muted-foreground">Session 2 · turn 14 · </span>
-            Critical review: turned down the agent’s fix and found the real cause.
+            Verification: moved on while a test was still failing.
           </p>
         </div>
         <div className="rounded-xl border bg-muted/40 p-4">
           <p className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
             <MessageSquareText aria-hidden className="size-3.5" />
-            Follow-up question for the interview
+            Question for the next round
           </p>
           <p className="mt-2 text-sm text-pretty">{DEMO_FOLLOW_UP}</p>
         </div>

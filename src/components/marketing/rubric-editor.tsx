@@ -2,12 +2,13 @@
 
 // "Fit the rubric to the role" on the landing page: role chips above a rubric window. For each role the
 // window plays the same edit: one dimension's weight goes up, one that doesn't fit is dropped, and the
-// team's own dimension is typed in. The chips move on by themselves (paused while hovered or off screen)
-// and can be clicked. Dimension names and descriptions come from src/lib/rubric.ts.
+// team's own dimension is typed in. The chips move on by themselves while in view (paused under the mouse
+// or keyboard focus, stopped for good once one is picked). Dimension names, descriptions and default
+// weights come from src/lib/rubric.ts.
 import { AnimatePresence, motion, useInView } from 'motion/react';
 import { Check } from 'lucide-react';
-import { useRef, useState } from 'react';
-import { appear, Frame, useAutoAdvance, usePhase, useReduceMotion, useTyped } from '@/components/marketing/scene-kit';
+import { useRef } from 'react';
+import { appear, Frame, useAutoAdvance, useEntries, usePhase, useTyped } from '@/components/marketing/scene-kit';
 import { dimension, type DimensionId } from '@/lib/rubric';
 import { cn } from '@/lib/utils';
 
@@ -22,7 +23,8 @@ type RoleEdit = {
   own: { name: string; measures: string };
 };
 
-// Made up, but each edit is one a team hiring for that role would plausibly make.
+// Made up, but each edit is one a team hiring for that role would plausibly make. Each raise goes above the
+// dimension's default weight.
 const ROLES: RoleEdit[] = [
   {
     role: 'Engineering',
@@ -44,7 +46,7 @@ const ROLES: RoleEdit[] = [
     role: 'Design',
     opening: 'Product Designer',
     dimensions: ['problemFraming', 'criticalReview', 'codebaseNavigation', 'understanding'],
-    raise: { id: 'criticalReview', to: 1.5 },
+    raise: { id: 'criticalReview', to: 2 },
     drop: 'codebaseNavigation',
     own: { name: 'Design system fit', measures: 'Keeps the agent to the team’s components and tokens.' },
   },
@@ -60,7 +62,7 @@ const ROLES: RoleEdit[] = [
     role: 'Data',
     opening: 'Data Analyst',
     dimensions: ['rootCauseReasoning', 'verification', 'scopeControl', 'problemFraming'],
-    raise: { id: 'rootCauseReasoning', to: 1.5 },
+    raise: { id: 'rootCauseReasoning', to: 2 },
     drop: 'scopeControl',
     own: { name: 'Questions the data', measures: 'Looks for gaps and odd values before trusting a result.' },
   },
@@ -76,22 +78,14 @@ const ROLES: RoleEdit[] = [
 
 export function RubricEditor() {
   const ref = useRef<HTMLDivElement>(null);
-  const inView = useInView(ref, { amount: 0.4 });
-  const reduce = useReduceMotion();
-  const [hovered, setHovered] = useState(false);
-  const running = inView && !hovered && !reduce;
-  const [index, setIndex] = useAutoAdvance(ROLES.length, ROLE_MS, running);
-  // Bumped each time the window scrolls into view, so the edit replays instead of having finished unseen.
-  const [replay, setReplay] = useState(0);
+  const inView = useInView(ref, { amount: 0.25 });
+  const { index, nonce, running, pick, rootProps } = useAutoAdvance(ROLES.length, ROLE_MS, inView);
+  // Each entry remounts the scene, so the edit replays instead of having finished unseen.
+  const [entries, enter] = useEntries();
+  const key = `${index}-${entries}-${nonce}`;
 
   return (
-    <motion.div
-      ref={ref}
-      onViewportEnter={() => setReplay((n) => n + 1)}
-      viewport={{ amount: 0.4 }}
-      onMouseEnter={() => setHovered(true)}
-      onMouseLeave={() => setHovered(false)}
-    >
+    <motion.div ref={ref} onViewportEnter={enter} viewport={{ amount: 0.25 }} {...rootProps}>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Example roles">
         {ROLES.map((r, i) => {
           const active = i === index;
@@ -99,10 +93,10 @@ export function RubricEditor() {
             <button
               key={r.role}
               type="button"
-              onClick={() => setIndex(i)}
+              onClick={() => pick(i)}
               aria-pressed={active}
               className={cn(
-                'relative overflow-hidden rounded-full border px-3.5 py-1.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+                'relative overflow-hidden rounded-full border px-3.5 py-1.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
                 active ? 'border-foreground bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
               )}
             >
@@ -110,7 +104,7 @@ export function RubricEditor() {
               {/* How long until the next role: a thin line that fills along the bottom of the active chip. */}
               {active && running && (
                 <motion.span
-                  key={`${index}-${replay}`}
+                  key={key}
                   aria-hidden
                   className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-background/60"
                   initial={{ scaleX: 0 }}
@@ -123,17 +117,18 @@ export function RubricEditor() {
         })}
       </div>
 
-      <div className="relative mt-5 h-[440px] sm:h-[400px]">
+      {/* As tall as the tallest state (measured: 423 px on phones with two-line descriptions, 345 px from sm). */}
+      <div className="relative mt-5 h-[428px] sm:h-[348px]">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
-            key={`${index}-${replay}`}
+            key={key}
             className="absolute inset-0"
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -12 }}
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
           >
-            <RoleScene edit={ROLES[index]} />
+            <RoleScene edit={ROLES[index]} idle={entries === 0} />
           </motion.div>
         </AnimatePresence>
       </div>
@@ -141,9 +136,9 @@ export function RubricEditor() {
   );
 }
 
-function RoleScene({ edit }: { edit: RoleEdit }) {
+function RoleScene({ edit, idle }: { edit: RoleEdit; idle: boolean }) {
   // weight goes up → the drop is marked → it collapses → the team's own dimension types in → saved
-  const phase = usePhase([700, 1700, 2400, 2800, 4600]);
+  const phase = usePhase([700, 1700, 2400, 2800, 4600], idle);
   const name = useTyped(edit.own.name, phase >= 4);
   const rows = edit.dimensions.filter((id) => id !== edit.drop || phase < 3);
 
@@ -164,12 +159,12 @@ function RoleScene({ edit }: { edit: RoleEdit }) {
               >
                 <span className="min-w-0 flex-1">
                   <span className={cn('block truncate text-sm font-medium', dropping && 'line-through')}>{d?.name}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{d?.measures}</span>
+                  <span className="line-clamp-2 text-xs text-muted-foreground sm:line-clamp-1">{d?.measures}</span>
                 </span>
                 {dropping ? (
                   <span className="shrink-0 text-xs text-muted-foreground">Dropped</span>
                 ) : (
-                  <WeightPill weight={raised ? edit.raise.to : 1} pulse={raised} />
+                  <WeightPill weight={raised ? edit.raise.to : (d?.weight ?? 1)} pulse={raised} />
                 )}
               </motion.li>
             );
@@ -177,14 +172,15 @@ function RoleScene({ edit }: { edit: RoleEdit }) {
           {phase >= 4 && (
             <motion.li key="own" layout {...appear} className="flex items-center gap-3 rounded-md border border-dashed px-3 py-2">
               <span className="min-w-0 flex-1">
-                <span className="flex items-center gap-2">
-                  <span className="truncate text-sm font-medium">
+                {/* On phones the badge sits on its own line under the name. */}
+                <span className="flex flex-col items-start gap-0.5 sm:flex-row sm:items-center sm:gap-2">
+                  <span className="max-w-full truncate text-sm font-medium">
                     {name}
                     {name.length < edit.own.name.length && <span className="ml-0.5 inline-block h-3.5 w-px animate-pulse bg-foreground align-middle" />}
                   </span>
-                  <span className="hidden shrink-0 rounded-[4px] bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground sm:inline">Your dimension</span>
+                  <span className="shrink-0 rounded-[4px] bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">Your dimension</span>
                 </span>
-                <span className="block truncate text-xs text-muted-foreground">{edit.own.measures}</span>
+                <span className="line-clamp-2 text-xs text-muted-foreground sm:line-clamp-1">{edit.own.measures}</span>
               </span>
               <WeightPill weight={1} />
             </motion.li>
@@ -195,7 +191,7 @@ function RoleScene({ edit }: { edit: RoleEdit }) {
         {phase >= 5 && (
           <motion.p {...appear} className="flex items-center gap-2">
             <Check aria-hidden className="size-3.5 text-success" />
-            Saved. Reports already written keep the rubric they were scored with.
+            Saved. Reports already written stay as they were.
           </motion.p>
         )}
       </div>

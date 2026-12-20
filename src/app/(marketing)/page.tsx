@@ -23,7 +23,7 @@ import { CATEGORIES, COMPUTED_CHECKS, DIMENSIONS } from '@/lib/rubric';
 export const metadata: Metadata = {
   title: { absolute: `${PRODUCT_NAME}: ${PRODUCT_TAGLINE}` },
   description:
-    'See how candidates work with AI, from real sessions they choose to share. Scored on your rubric, with live rounds and AI interviews built from it.',
+    'See how candidates work with AI, from real sessions they choose to share. Scored on your rubric, with live rounds and AI interviews built from their work.',
 };
 
 const DEMO_MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`${PRODUCT_NAME} demo`)}`;
@@ -46,7 +46,7 @@ const FAQ: FaqItem[] = [
   {
     question: 'What does the candidate have to do?',
     answer:
-      'Click the link on your careers page, enter their name and email and use the invite code we send them to install one plugin for their coding agent. Then they run one command and pick the past sessions to share. There is no task to complete and nothing extra to write.',
+      'Click the link on your careers page, enter their name and email and use the invite code we send them to install one plugin for their AI agent. Then they run one command and pick the past sessions to share. There is no task to complete and nothing extra to write.',
   },
   {
     question: 'Can a candidate game it?',
@@ -61,7 +61,7 @@ const FAQ: FaqItem[] = [
   {
     question: 'Can we change what is scored?',
     answer:
-      'Yes. Each campaign has its own rubric. Change the weights, drop dimensions that don’t apply, or write up to 50 of your own, each with a description of what good looks like. Reports already written keep the rubric they were scored with.',
+      'Yes. Each opening has its own rubric. Change the weights, drop dimensions that don’t apply, or write up to 50 of your own, each with a description of what good looks like. Reports already written keep the rubric they were scored with.',
   },
   {
     question: 'Which tools do you support?',
@@ -85,7 +85,7 @@ const FAQ: FaqItem[] = [
   {
     question: 'What comes after the report?',
     answer:
-      'Whatever steps your team uses. Review the resume and portfolio beside the shared work, run a live working round or an AI interview built from it, then decide and carry the record into onboarding. You choose the steps and their order.',
+      'Whatever steps your team uses. Inplu reviews the resume and portfolio alongside the sessions they shared. Your interviewers can run a live working round, or an AI interview can ask about their sessions, both built from the report. Then you decide, and the hiring record carries into onboarding. You choose the steps and their order.',
   },
   {
     question: 'Can you run the interview too?',
@@ -95,7 +95,7 @@ const FAQ: FaqItem[] = [
   {
     question: 'Is this for pre-screening or for hiring decisions?',
     answer:
-      'Both. Use it to choose who to bring to interview, or as one input to a final decision alongside your interviews. The follow-up questions help you dig into the weak spots in person.',
+      'Both. Use it to choose who to bring to interview, or as one input to a final decision alongside your interviews. The questions for the next round help you dig into the weak spots in person.',
   },
 ];
 
@@ -127,13 +127,18 @@ function Hero() {
       />
       <div className="mx-auto grid max-w-6xl items-center gap-14 px-4 pt-16 pb-20 sm:px-6 sm:pt-24 lg:grid-cols-[1.1fr_1fr] lg:gap-16 lg:pb-28">
         <Reveal>
-          {/* Three lines, the middle one the changing role, so the headline keeps its shape as the word changes. */}
-          <h1 id="hero-title" className="text-[2.4rem] leading-[1.04] font-semibold tracking-[-0.035em] sm:text-6xl lg:text-[3.6rem]">
+          {/* Three lines, the middle one the changing role, so the headline keeps its shape as the word changes.
+              Sizes are measured so each line fits its column at every width from 320 px (the longest role is
+              "product manager"); the no-break space keeps "AI." from ever sitting alone. */}
+          <h1
+            id="hero-title"
+            className="text-[2rem] leading-[1.04] font-semibold tracking-[-0.035em] min-[360px]:text-[2.25rem] sm:text-6xl lg:text-5xl xl:text-[3.6rem]"
+          >
             <span className="sr-only">See how candidates really work with AI.</span>
             <span aria-hidden>
               <span className="block">See how your next</span>
               <HeroRoleWord />
-              <span className="block">really works with AI.</span>
+              <span className="block">really works with&nbsp;AI.</span>
             </span>
           </h1>
           <p className="mt-6 max-w-xl text-lg text-pretty text-muted-foreground">
@@ -183,8 +188,10 @@ function WhatYouGet() {
   return (
     <section id="report" aria-labelledby="report-title" className="scroll-mt-16 border-t bg-muted/30">
       <div className="mx-auto grid max-w-6xl gap-12 px-4 py-20 sm:px-6 sm:py-28 lg:grid-cols-[1fr_1.15fr] lg:gap-16">
-        {/* The example report is taller than this column, so on desktop the column stays in view beside it. */}
-        <Reveal className="lg:sticky lg:top-24 lg:self-start">
+        {/* The example report is taller than this column, so on desktop the column stays in view beside it, but
+            only when the window is tall enough to show all of it (measured: 847 px tall below xl, 779 px from
+            xl, plus the 80 px top). On shorter windows it scrolls normally, so its end is never hidden. */}
+        <Reveal className="lg:top-20 lg:self-start lg:[@media(min-height:940px)]:sticky xl:[@media(min-height:880px)]:sticky">
           <SectionHeading
             id="report-title"
             eyebrow="What you get"
@@ -215,8 +222,8 @@ function WhatYouGet() {
   );
 }
 
-// What happens after the report: questions for the next round, and a first interview run by us
-// (offered while demand is tested, 2026-12-05; details are discussed on a demo call).
+// What happens after the report: questions for the next round, and the AI interview, which asks each candidate
+// about their own sessions and adds their answers to the report.
 // Each half shows what the product produces, not a feature description (components/marketing/next-steps-panel.tsx).
 function NextSteps() {
   return (
@@ -289,9 +296,9 @@ function WhatWeMeasure() {
 }
 
 const RUBRIC_POINTS = [
-  { title: 'Start from the built-in rubric', body: `${DIMENSIONS.length} dimensions across ${categoryNames}, each with written examples of weak, typical and strong work.` },
-  { title: 'Fit it to the role', body: 'Change the weights, drop what doesn’t apply, or write up to 50 of your own, saying what good looks like.' },
-  { title: 'Past reports stay as they were', body: 'Each campaign keeps its own copy of the rubric, so a later edit never rewrites a report.' },
+  { title: `${DIMENSIONS.length} dimensions to start from`, body: `Grouped into ${categoryNames}, each with written examples of weak, typical and strong work.` },
+  { title: 'Change what doesn’t fit', body: 'Raise or lower the weights, drop what doesn’t apply, or write up to 50 of your own, saying what good looks like.' },
+  { title: 'Past reports stay as they were', body: 'Each opening keeps its own copy of the rubric, so editing it later never changes a report already written.' },
 ];
 
 function Rubrics() {
@@ -339,8 +346,8 @@ function TheFullPath() {
         </div>
         <Reveal className="mt-6">
           <p className="rounded-2xl bg-foreground px-6 py-5 text-[15px] text-pretty text-background sm:px-8">
-            <strong className="font-medium">Live rounds and AI interviews are separate steps.</strong>{' '}
-            <span className="opacity-70">Each one is built from the analysis of the work the candidate shared, so nobody starts from a blank page.</span>
+            <strong className="font-medium">Use a live round, an AI interview, or both.</strong>{' '}
+            <span className="opacity-70">Each one starts from what the report found in their sessions, so the questions are about work they really did.</span>
           </p>
         </Reveal>
       </div>
@@ -382,7 +389,7 @@ function TeamSection() {
         </div>
         <Reveal className="mt-6">
           <p className="text-[15px] text-pretty text-muted-foreground">
-            Admins choose who sits on each panel. Every invite, session, report and decision is logged with who did it and when.
+            Each opening has its own panel, set by an admin. The activity log shows who did what and when, from the first invite to the decision.
           </p>
         </Reveal>
       </div>
@@ -399,7 +406,7 @@ function WhyInplu() {
             id="why-title"
             eyebrow="Why Inplu"
             title="Real work, not a rehearsed interview chat."
-            lead="A live chat is easy to prepare for. Past sessions show how someone really works with AI."
+            lead="Answers in an interview can be practised. Everyday sessions show the habits someone really has with AI."
           />
         </Reveal>
         <div className="mt-12">
@@ -444,7 +451,7 @@ function Privacy() {
               <CheckList
                 className="mt-6"
                 items={[
-                  'You see the analysis: scores and remarks, the two checks, follow-up questions and answers from the report chat.',
+                  'You see the analysis: scores and remarks, the two checks, questions for the next round and answers from the report chat.',
                   'Prompts and raw transcripts stay out of the report. A secret that was found shows only as a masked preview.',
                   'Cleaned data is deleted after the retention period.',
                 ]}
@@ -482,7 +489,7 @@ function Contact() {
               Try it on your next hiring round.
             </h2>
             <p className="mt-4 max-w-xl text-base text-pretty opacity-70 sm:text-lg">
-              Tell us the roles you’re hiring for. We’ll set up the campaign, the rubric and your first invites.
+              Tell us which roles you’re hiring for. We’ll walk you through a report, then set up the opening, its rubric and your first invites.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <Button asChild size="lg" variant="secondary" className="h-11 px-5 text-[15px]">
@@ -505,6 +512,7 @@ function Contact() {
               <a className="underline underline-offset-4" href={LINKEDIN_URL} target="_blank" rel="noreferrer">
                 LinkedIn
               </a>
+              .
             </p>
           </div>
         </Reveal>
