@@ -1,4 +1,4 @@
-import { ArrowRight, EyeOff } from 'lucide-react';
+import { ArrowRight, EyeOff, ShieldCheck } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { CheckList } from '@/components/marketing/check-list';
@@ -14,6 +14,7 @@ import { DEMO_HREF } from '@/components/marketing/nav-links';
 import { ReportPreview } from '@/components/marketing/report-preview';
 import { Reveal } from '@/components/marketing/reveal';
 import { RubricEditor } from '@/components/marketing/rubric-editor';
+import { SandboxRound } from '@/components/marketing/sandbox-round';
 import { SectionHeading } from '@/components/marketing/section-heading';
 import { TeamView } from '@/components/marketing/team-view';
 import { Button } from '@/components/ui/button';
@@ -46,7 +47,7 @@ const FAQ: FaqItem[] = [
   {
     question: 'What does the candidate have to do?',
     answer:
-      'Click the link on your careers page, enter their name and email and use the invite code we send them to install one plugin for their AI agent. Then they run one command and pick the past sessions to share. There is no task to complete and nothing extra to write.',
+      'Click the link on your careers page, enter their name and email and use the invite code we send them to install one plugin for their AI agent. Then they run one command and pick the past sessions to share. There is no task to complete at this stage, and nothing extra to write.',
   },
   {
     question: 'Can a candidate game it?',
@@ -85,7 +86,12 @@ const FAQ: FaqItem[] = [
   {
     question: 'What comes after the report?',
     answer:
-      'Whatever steps your team uses. Inplu reviews the resume and portfolio alongside the sessions they shared. Your interviewers can run a live working round, or an AI interview can ask about their sessions, both built from the report. Then you decide, and the hiring record carries into onboarding. You choose the steps and their order.',
+      'Whatever steps your team uses. Inplu reviews the resume and portfolio alongside the sessions they shared. Your interviewers can run a live working round in our sandbox, or an AI interview can ask about their sessions, both built from the report. Then you decide, and the hiring record carries into onboarding. You choose the steps and their order.',
+  },
+  {
+    question: 'Where do candidates do the live round?',
+    answer:
+      'In a sandbox we host. They open a link in their browser and find the task files, an editor, a terminal and an AI agent ready, the same for every candidate. Nothing is installed or run on their own computer, and the sandbox is deleted when the round ends. Your interviewer can follow each step as it happens, and the record goes into the report.',
   },
   {
     question: 'Can you run the interview too?',
@@ -108,6 +114,7 @@ export default function LandingPage() {
       <WhatWeMeasure />
       <Rubrics />
       <TheFullPath />
+      <Sandbox />
       <NextSteps />
       <TeamSection />
       <Privacy />
@@ -355,6 +362,38 @@ function TheFullPath() {
   );
 }
 
+function Sandbox() {
+  return (
+    <section id="sandbox" aria-labelledby="sandbox-title" className="scroll-mt-16 border-t bg-muted/30">
+      <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
+        <Reveal>
+          <SectionHeading
+            id="sandbox-title"
+            eyebrow="The sandbox"
+            title="Live rounds run in our sandbox."
+            lead="Candidates open a ready workspace in their browser and work there with an AI agent. Nothing runs on their own computer, and you can follow every step as it happens."
+          />
+        </Reveal>
+        <div className="mt-12">
+          <SandboxRound />
+        </div>
+        <Reveal className="mt-6">
+          <p className="flex items-start gap-3 rounded-xl border bg-background p-4 text-[15px]">
+            <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0" />
+            <span>
+              <strong className="font-medium">Only the sandbox is recorded.</strong>{' '}
+              <span className="text-muted-foreground">
+                Candidates are told before they start, and the sandbox shows it the whole time. Nothing on their own computer is looked at, and the
+                report never quotes what they write to the agent.
+              </span>
+            </span>
+          </p>
+        </Reveal>
+      </div>
+    </section>
+  );
+}
+
 const PANEL_ROLES = [
   { role: 'Viewer', body: 'Sees candidates and reports' },
   { role: 'Editor', body: 'Invites, decides and retries' },
@@ -441,6 +480,7 @@ function Privacy() {
                   'Personal details are screened by our own model before any outside model analyses a session.',
                   'Raw transcripts are never stored.',
                   'A session that can’t be cleaned safely is refused and discarded.',
+                  'In a live round you work in our sandbox, in your browser. Nothing is installed on your computer, only the sandbox is recorded, and it’s deleted when the round ends.',
                 ]}
               />
             </div>

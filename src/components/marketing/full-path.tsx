@@ -15,7 +15,7 @@ type Step = { id: string; icon: LucideIcon; title: string; body: string };
 const STEPS: Record<string, Step> = {
   plugin: { id: 'plugin', icon: Plug, title: 'Plugin assessment', body: 'Real work with AI, scored on your rubric, with evidence and security checks.' },
   resume: { id: 'resume', icon: FileText, title: 'Resume and portfolio', body: 'Inplu reviews their resume and portfolio alongside the sessions they shared.' },
-  live: { id: 'live', icon: Users, title: 'Live working round', body: 'Your interviewer works with them on what the analysis found.' },
+  live: { id: 'live', icon: Users, title: 'Live working round', body: 'Your interviewer works with them in our sandbox, on what the analysis found.' },
   ai: { id: 'ai', icon: Bot, title: 'AI interview', body: 'Questions about their own sessions. The answers go into the report.' },
   decision: { id: 'decision', icon: Handshake, title: 'Decision and onboarding', body: 'Move them forward, and their hiring record carries into onboarding.' },
 };

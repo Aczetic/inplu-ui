@@ -3,6 +3,7 @@ export const NAV_LINKS = [
   { href: '/#how-it-works', label: 'How it works' },
   { href: '/#rubrics', label: 'Rubrics' },
   { href: '/#full-path', label: 'The full path' },
+  { href: '/#sandbox', label: 'Sandbox' },
   { href: '/#privacy', label: 'Privacy' },
   { href: '/#faq', label: 'FAQ' },
 ];
