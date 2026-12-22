@@ -17,8 +17,7 @@ export default function StatusPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 pt-14 pb-24 sm:px-6 sm:pt-20">
       <Reveal>
-        <p className="text-base font-medium text-muted-foreground">For candidates</p>
-        <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">Check your status.</h1>
+        <h1 className="text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">Check your status.</h1>
         <p className="mt-5 text-lg text-pretty text-muted-foreground">
           Enter the invite code from your email to see where your application stands: still to submit, with the hiring team, or decided.
         </p>

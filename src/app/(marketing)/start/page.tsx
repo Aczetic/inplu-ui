@@ -22,7 +22,6 @@ export const metadata: Metadata = {
 export default function StartPage({ searchParams }: PageProps<'/start'>) {
   return (
     <div className="mx-auto max-w-3xl px-4 pt-14 pb-24 sm:px-6 sm:pt-20">
-      <p className="text-base font-medium text-muted-foreground">For candidates</p>
       <Suspense fallback={<StartSkeleton />}>
         <StartBody searchParams={searchParams} />
       </Suspense>

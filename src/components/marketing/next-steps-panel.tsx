@@ -44,8 +44,7 @@ export function NextStepsPanel() {
   return (
     <div ref={ref} className="grid divide-y overflow-hidden rounded-2xl border bg-card md:grid-cols-2 md:divide-x md:divide-y-0">
       <div className="p-6 sm:p-8">
-        <p className="text-sm text-muted-foreground">In every report</p>
-        <h3 className="mt-1 text-lg font-semibold tracking-tight">Questions for the next round</h3>
+        <h3 className="text-lg font-semibold tracking-tight">Questions for the next round</h3>
         <p className="mt-2 text-[15px] leading-relaxed text-pretty text-muted-foreground">
           Tied to moments in the candidate’s sessions: where they were strong, and where to push.
         </p>
@@ -76,8 +75,7 @@ export function NextStepsPanel() {
       </div>
 
       <div className="p-6 sm:p-8">
-        <p className="text-sm text-muted-foreground">AI interview</p>
-        <h3 className="mt-1 text-lg font-semibold tracking-tight">Their answers, in the report</h3>
+        <h3 className="text-lg font-semibold tracking-tight">Their answers, in the report</h3>
         <p className="mt-2 text-[15px] leading-relaxed text-pretty text-muted-foreground">
           An AI interview asks each candidate about their own sessions and adds what they said to the report.
         </p>

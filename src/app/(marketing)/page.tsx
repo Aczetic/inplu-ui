@@ -180,7 +180,6 @@ function HowItWorks() {
         <Reveal>
           <SectionHeading
             id="how-title"
-            eyebrow="How it works"
             title="Four steps. No tests to write or grade."
             lead="From your careers page to the next round, using work candidates have already done."
           />
@@ -201,7 +200,6 @@ function WhatYouGet() {
         <Reveal className="lg:top-20 lg:self-start lg:[@media(min-height:940px)]:sticky xl:[@media(min-height:880px)]:sticky">
           <SectionHeading
             id="report-title"
-            eyebrow="What you get"
             title="A report you can act on."
             lead="One report per candidate, covering every session they shared."
           />
@@ -239,7 +237,6 @@ function NextSteps() {
         <Reveal>
           <SectionHeading
             id="next-steps-title"
-            eyebrow="After the report"
             title="Know what to ask next."
             lead="The report points at what to dig into, so live rounds and AI interviews are about the candidate’s real work."
           />
@@ -267,7 +264,6 @@ function WhatWeMeasure() {
         <Reveal>
           <SectionHeading
             id="measure-title"
-            eyebrow="What we measure"
             title={`${DIMENSIONS.length} dimensions of how someone works with an agent.`}
             lead="Each one is scored from 1 to 5 against written descriptions of weak, typical and strong work, across all the sessions a candidate shares."
           />
@@ -315,7 +311,6 @@ function Rubrics() {
         <Reveal>
           <SectionHeading
             id="rubrics-title"
-            eyebrow="Any role"
             title="Fit the rubric to the role."
             lead="Product managers, designers and analysts work with AI too. Score each opening on what matters for it."
           />
@@ -343,7 +338,6 @@ function TheFullPath() {
         <Reveal>
           <SectionHeading
             id="full-path-title"
-            eyebrow="The full path"
             title="From first screen to first day."
             lead="The report is the start. Run the rest of the process here too, with the steps your team uses, in the order it uses them."
           />
@@ -369,7 +363,6 @@ function Sandbox() {
         <Reveal>
           <SectionHeading
             id="sandbox-title"
-            eyebrow="The sandbox"
             title="Live rounds run in our sandbox."
             lead="Candidates open a ready workspace in their browser and work there with an AI agent. Nothing runs on their own computer, and you can follow every step as it happens."
           />
@@ -408,7 +401,6 @@ function TeamSection() {
         <Reveal>
           <SectionHeading
             id="team-title"
-            eyebrow="Your team’s view"
             title="Candidates, invites and your panel in one place."
             lead="Follow every candidate from invite to decision, invite a whole list at once, and see what happened and who did it."
           />
@@ -443,7 +435,6 @@ function WhyInplu() {
         <Reveal>
           <SectionHeading
             id="why-title"
-            eyebrow="Why Inplu"
             title="Real work, not a rehearsed interview chat."
             lead="Answers in an interview can be practised. Everyday sessions show the habits someone really has with AI."
           />
@@ -463,7 +454,6 @@ function Privacy() {
         <Reveal>
           <SectionHeading
             id="privacy-title"
-            eyebrow="Privacy"
             title="Clear rules about what is kept."
             lead="Every session is cleaned before anything is saved. Here is what that means on each side."
           />
@@ -509,7 +499,7 @@ function Faq() {
     <section id="faq" aria-labelledby="faq-title" className="scroll-mt-16 border-t">
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-20 sm:px-6 sm:py-28 lg:grid-cols-[1fr_1.6fr] lg:gap-16">
         <Reveal>
-          <SectionHeading id="faq-title" eyebrow="FAQ" title="Questions we get asked." />
+          <SectionHeading id="faq-title" title="Questions we get asked." />
         </Reveal>
         <Reveal delay={0.08}>
           <FaqList items={FAQ} />
