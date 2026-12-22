@@ -1,46 +1,48 @@
 'use client';
 
-// "Live rounds run in our sandbox" on the landing page: one live round seen from both sides. On the left,
-// Alex's sandbox in the browser (the task, a terminal with an AI agent, an input row and a status bar); on the
-// right, the step log the team follows as it happens. A strip of three parts above them tells the story:
-// - Ready in a browser tab: the sandbox starts, the task comes in, the first test run fails.
-// - Nothing runs on their computer: the agent installs a tool and drops databases, all inside the sandbox.
-// - Every step on the record: Alex finds the real cause, pastes lines from outside (marked) that the agent adds
-//   as a test, the tests pass and the round ends.
-// It is one continuous round: picking a part shows everything before it at once, then plays that part. The
+// "Take-home tasks run in a sandbox" on the landing page: one take-home seen from both sides. On the left,
+// the sandbox on Alex's own computer (the task, a terminal with an AI agent, an input row and a status bar); on
+// the right, the step log the team follows, with the day and time of each step. A strip of three parts above
+// them tells the story, over five days:
+// - One command to start: the sandbox is set up, walled off from the rest of the computer, and the first test
+//   run fails.
+// - Their computer stays safe: on Tuesday the agent installs a tool and drops databases, all inside the sandbox.
+// - Every step on the record: from Wednesday to Friday Alex finds the real cause, pastes lines from outside
+//   (marked) that the agent adds as a test, the tests pass, and Alex submits.
+// It is one continuous story: picking a part shows everything before it at once, then plays that part. The
 // parts move on by themselves while in view (paused under the mouse or keyboard focus, stopped for good once
-// one is picked), and it waits until it is first seen. With reduced motion the finished round shows.
+// one is picked), and it waits until it is first seen. With reduced motion the finished take-home shows.
 // The team's side describes each step in our words and never quotes what Alex typed (AGENTS.md rule 3).
 // Names are made up; Alex is the same candidate as in How it works (demo-report.ts).
 import { AnimatePresence, motion, useInView } from 'motion/react';
 import {
-  AppWindow,
   Check,
   ChevronRight,
   ClipboardPaste,
   FilePen,
   FlaskConical,
-  Laptop,
   Layers,
   type LucideIcon,
   MessageSquare,
+  Play,
+  Send,
   ShieldCheck,
   Terminal,
   Trash2,
   X,
 } from 'lucide-react';
 import { useRef } from 'react';
-import { ALEX_REPORT } from '@/components/marketing/demo-report';
 import { appear, useAutoAdvance, useEntries, usePhase, useReduceMotion, useTyped } from '@/components/marketing/scene-kit';
 import { cn } from '@/lib/utils';
 
-const PART_MS = 8000;
+const PART_MS = 9000;
 
 // A line in Alex's terminal. `cmd` is a command Alex ran, `you` a message to the agent, `paste` text Alex pasted
 // in from outside, `agent` the agent's reply, `ran` and `edited` something the agent did, `ok` and `fail`
-// results, `out` plain output, and `chip` the sandbox's note that something stayed inside it.
+// results, `out` plain output, `chip` the sandbox's note that something stayed inside it, and `day` a divider
+// where a new day's work starts.
 type Line =
-  | { kind: 'cmd' | 'you' | 'agent' | 'ok' | 'fail' | 'out' | 'ran' | 'edited' | 'chip'; text: string }
+  | { kind: 'cmd' | 'you' | 'agent' | 'ok' | 'fail' | 'out' | 'ran' | 'edited' | 'chip' | 'day'; text: string }
   | { kind: 'paste'; lines: number; text: string };
 
 type Tone = 'danger' | 'warning' | 'success';
@@ -62,97 +64,104 @@ type Part = { title: string; short: string; line: string; sr: string; beats: Bea
 
 const PARTS: Part[] = [
   {
-    title: 'Ready in a browser tab',
+    title: 'One command to start',
     short: 'Start',
-    line: 'One link opens the task, an editor, a terminal and an AI agent. Every candidate starts from the same setup.',
-    sr: 'Alex Morgan opens the sandbox from a link. The task files, an editor, a terminal and an AI agent are ready, the same for every candidate. The task, built from Alex’s report: retried card payments charge the card twice. Alex runs the tests: 2 failing. Your team’s view lists each step with its time.',
+    line: 'One command sets up the sandbox on their computer, with the task files and an AI agent inside, the same for every candidate.',
+    sr: 'Alex Morgan starts the take-home with one command. The sandbox is set up on Alex’s computer, walled off from the rest of it, with the task files and an AI agent inside, the same for every candidate for the opening. The task: retried card payments charge the card twice. Alex runs the tests: 2 failing. Your team’s view lists each step with its day and time.',
     beats: [
-      { at: 400, line: { kind: 'out', text: 'Starting your sandbox…' } },
-      { at: 1000, line: { kind: 'ok', text: 'Task files: payments-service' } },
-      { at: 1500, line: { kind: 'ok', text: 'Editor, terminal and tests' } },
-      { at: 2000, line: { kind: 'ok', text: 'AI agent ready' } },
-      { at: 2600, task: true, row: { time: '10:00', icon: AppWindow, text: 'Alex opened the sandbox' } },
+      { at: 300, type: { kind: 'cmd', text: 'inplu start' } },
+      { at: 900, line: { kind: 'cmd', text: 'inplu start' } },
+      { at: 1300, line: { kind: 'out', text: 'Setting up a sandbox on this computer…' } },
+      { at: 1800, line: { kind: 'ok', text: 'Task files: payments-service' } },
+      { at: 2200, line: { kind: 'ok', text: 'AI agent ready inside the sandbox' } },
+      { at: 2600, line: { kind: 'ok', text: 'No access to your files, passwords or accounts' } },
       {
         at: 3100,
-        line: { kind: 'out', text: 'Only this sandbox is recorded. Nothing runs on your computer.' },
-        row: { time: '10:00', icon: Layers, text: 'Same starting files as every candidate for this opening' },
+        line: { kind: 'out', text: 'Only this sandbox is recorded.' },
+        row: { time: 'Mon 10:02', icon: Play, text: 'Alex started the take-home' },
       },
-      { at: 3700, type: { kind: 'cmd', text: 'npm test' } },
-      { at: 4300, line: { kind: 'cmd', text: 'npm test' } },
+      { at: 3500, task: true, row: { time: 'Mon 10:02', icon: Layers, text: 'Same task and setup as every candidate for this opening' } },
+      { at: 4100, type: { kind: 'cmd', text: 'npm test' } },
+      { at: 4700, line: { kind: 'cmd', text: 'npm test' } },
       {
-        at: 5000,
+        at: 5300,
         line: { kind: 'fail', text: '2 failing: card charged twice on retry' },
-        row: { time: '10:03', icon: FlaskConical, tone: 'danger', text: 'Ran the tests: 2 failing' },
+        row: { time: 'Mon 10:06', icon: FlaskConical, tone: 'danger', text: 'Ran the tests: 2 failing' },
       },
     ],
   },
   {
-    title: 'Nothing runs on their computer',
+    title: 'Their computer stays safe',
     short: 'Safety',
-    line: 'Whatever they or the agent run stays in the sandbox, away from their own files, passwords and accounts.',
-    sr: 'Alex asks the agent why. The agent guesses at leftover data, installs a tool and drops 4 databases. It all runs in the sandbox, and nothing reaches Alex’s computer.',
+    line: 'Whatever they or the agent run stays inside the sandbox, away from their own files, passwords and accounts.',
+    sr: 'On Tuesday, Alex asks the agent why the tests fail. The agent guesses at leftover data, installs a tool and drops 4 databases. It all runs inside the sandbox, and the rest of Alex’s computer isn’t touched.',
     beats: [
-      { at: 300, type: { kind: 'you', text: 'Why do retries charge twice?' } },
+      { at: 300, line: { kind: 'day', text: 'Tuesday' } },
+      { at: 600, type: { kind: 'you', text: 'Why do retries charge twice?' } },
       {
-        at: 1500,
+        at: 1800,
         line: { kind: 'you', text: 'Why do retries charge twice?' },
-        row: { time: '10:04', icon: MessageSquare, text: 'Asked the agent why the tests fail' },
+        row: { time: 'Tue 19:40', icon: MessageSquare, text: 'Asked the agent why the tests fail' },
       },
-      { at: 2100, line: { kind: 'agent', text: 'Probably rows left over from an earlier run. I’ll reset the databases.' } },
-      { at: 2700, line: { kind: 'ran', text: 'npm install -g db-reset' } },
-      { at: 3200, line: { kind: 'ran', text: 'db-reset --all' } },
-      { at: 3600, line: { kind: 'out', text: 'Dropped 4 databases' } },
+      { at: 2400, line: { kind: 'agent', text: 'Probably rows left over from an earlier run. I’ll reset the databases.' } },
+      { at: 3000, line: { kind: 'ran', text: 'npm install -g db-reset' } },
+      { at: 3500, line: { kind: 'ran', text: 'db-reset --all' } },
+      { at: 3900, line: { kind: 'out', text: 'Dropped 4 databases' } },
       {
-        at: 4200,
-        line: { kind: 'chip', text: 'Ran in the sandbox. Nothing reached your computer.' },
+        at: 4500,
+        line: { kind: 'chip', text: 'Ran inside the sandbox. The rest of your computer wasn’t touched.' },
         flash: true,
-        row: { time: '10:05', icon: Terminal, text: 'The agent installed a tool and dropped 4 databases' },
+        row: { time: 'Tue 19:42', icon: Terminal, text: 'The agent installed a tool and dropped 4 databases' },
       },
-      { at: 5800, flash: false },
+      { at: 6100, flash: false },
     ],
   },
   {
     title: 'Every step on the record',
     short: 'Record',
-    line: 'You see each command, edit, test run and turn with the agent as it happens, and pasted text is marked. The record goes into the report.',
-    sr: 'The tests still fail. Alex points the agent at the retry key instead, and the agent changes retry.ts. Alex pastes 12 lines from outside, which your team’s view marks, and the agent adds them as a test. Alex runs the tests: 14 passing. The round ends, the sandbox is deleted, and the record is added to Alex’s report.',
+    line: 'You see each command, edit, test run and turn with the agent, with the day and time, and pasted text is marked. The record goes into the report.',
+    sr: 'From Wednesday to Friday: the tests still fail, so Alex points the agent at the retry key instead, and the agent changes retry.ts. Alex pastes 12 lines from outside, which your team’s view marks, and the agent adds them as a test. The tests pass: 14 passing. Alex submits, the sandbox is removed from Alex’s computer, and the record is added to Alex’s report.',
     beats: [
-      { at: 300, line: { kind: 'ran', text: 'npm test' } },
+      { at: 300, line: { kind: 'day', text: 'Wednesday' } },
+      { at: 500, line: { kind: 'ran', text: 'npm test' } },
       {
-        at: 700,
+        at: 900,
         line: { kind: 'fail', text: 'Still 2 failing' },
-        row: { time: '10:06', icon: FlaskConical, tone: 'danger', text: 'The agent ran the tests: still 2 failing' },
+        row: { time: 'Wed 21:05', icon: FlaskConical, tone: 'danger', text: 'The agent ran the tests: still 2 failing' },
       },
-      { at: 1200, type: { kind: 'you', text: 'No, each retry makes a new key.' } },
+      { at: 1300, type: { kind: 'you', text: 'No, each retry makes a new key.' } },
       {
-        at: 2700,
+        at: 2500,
         line: { kind: 'you', text: 'No, each retry makes a new key.' },
-        row: { time: '10:08', icon: MessageSquare, text: 'Pointed the agent at the retry key instead' },
+        row: { time: 'Wed 21:08', icon: MessageSquare, text: 'Pointed the agent at the retry key instead' },
       },
-      { at: 3200, line: { kind: 'agent', text: 'You’re right. retry.ts makes a new key on each attempt. I’ll keep the first one.' } },
+      { at: 3000, line: { kind: 'agent', text: 'You’re right. retry.ts makes a new key on each attempt. I’ll keep the first one.' } },
       {
-        at: 3700,
+        at: 3500,
         line: { kind: 'edited', text: 'src/retry.ts (+4 −2)' },
-        row: { time: '10:10', icon: FilePen, text: 'The agent changed retry.ts (+4 −2)' },
+        row: { time: 'Wed 21:15', icon: FilePen, text: 'The agent changed retry.ts (+4 −2)' },
       },
       {
-        at: 4200,
+        at: 3900,
         line: { kind: 'paste', lines: 12, text: 'Add this as a test.' },
-        row: { time: '10:13', icon: ClipboardPaste, tone: 'warning', text: 'Pasted 12 lines from outside the sandbox' },
+        row: { time: 'Wed 21:30', icon: ClipboardPaste, tone: 'warning', text: 'Pasted 12 lines from outside the sandbox' },
       },
-      { at: 4600, line: { kind: 'edited', text: 'test/retry.test.ts (+12)' } },
+      { at: 4300, line: { kind: 'edited', text: 'test/retry.test.ts (+12)' } },
+      { at: 4700, line: { kind: 'day', text: 'Friday' } },
       { at: 5000, type: { kind: 'cmd', text: 'npm test' } },
       { at: 5400, line: { kind: 'cmd', text: 'npm test' } },
       {
         at: 5800,
         line: { kind: 'ok', text: '14 passing' },
-        row: { time: '10:15', icon: FlaskConical, tone: 'success', text: 'Ran the tests: 14 passing' },
+        row: { time: 'Fri 16:12', icon: FlaskConical, tone: 'success', text: 'Ran the tests: 14 passing' },
       },
+      { at: 6200, type: { kind: 'cmd', text: 'inplu submit' } },
+      { at: 6700, line: { kind: 'cmd', text: 'inplu submit' } },
       {
-        at: 6300,
+        at: 6800,
         end: true,
-        line: { kind: 'out', text: 'Round ended. This sandbox has been deleted.' },
-        row: { time: '10:17', icon: Trash2, text: 'Round ended. Sandbox deleted' },
+        line: { kind: 'out', text: 'Submitted. The sandbox has been removed from this computer.' },
+        row: { time: 'Fri 16:20', icon: Send, text: 'Submitted. Sandbox removed' },
       },
     ],
   },
@@ -198,7 +207,7 @@ export function SandboxRound() {
 
   return (
     <motion.div ref={ref} onViewportEnter={enter} viewport={{ amount: 0.25 }} {...rootProps}>
-      <ol aria-label="Example live round, in three parts" className="grid grid-cols-3 gap-2 lg:gap-4">
+      <ol aria-label="Example take-home, in three parts" className="grid grid-cols-3 gap-2 lg:gap-4">
         {PARTS.map((p, i) => {
           const isActive = i === active;
           return (
@@ -290,21 +299,19 @@ function Round({ part, idle, running }: { part: number; idle: boolean; running: 
       transition={{ duration: 0.3 }}
     >
       <div className="min-w-0">
-        <p className="mb-2 text-xs text-muted-foreground">Alex’s screen</p>
+        <p className="mb-2 text-xs text-muted-foreground">Alex’s computer</p>
         <div className={WINDOW}>
           <div className={TITLE_BAR}>
-            <span className="min-w-0 truncate">
-              Inplu sandbox<span className="max-sm:hidden"> · {ALEX_REPORT.role}</span>
-            </span>
-            <Marker dot={ended ? 'bg-muted-foreground/50' : cn('bg-danger', running && 'motion-safe:animate-pulse')}>{ended ? 'Round ended' : 'Recording'}</Marker>
+            <span className="min-w-0 truncate">Terminal · Inplu sandbox</span>
+            <Marker dot={ended ? 'bg-muted-foreground/50' : cn('bg-danger', running && 'motion-safe:animate-pulse')}>{ended ? 'Submitted' : 'Recording'}</Marker>
           </div>
-          {/* The task, built from Alex's report. Measured: the text takes two lines on phones and while the windows
+          {/* The take-home task. Measured: the text takes two lines on phones and while the windows
               are side by side below lg (84 px), one line at sm and from lg (64 px). */}
           <div className="h-[84px] border-b p-2 sm:h-16 md:h-[84px] lg:h-16">
             <AnimatePresence initial={false}>
               {task ? (
                 <motion.div key="task" {...appear} className="h-full rounded-lg border bg-muted/40 px-3 py-1.5">
-                  <p className="text-xs text-muted-foreground">Task · built from Alex’s report</p>
+                  <p className="text-xs text-muted-foreground">Take-home · 7 days to submit</p>
                   <p className="line-clamp-2 text-sm">Retried card payments charge the card twice. Find out why and fix it.</p>
                 </motion.div>
               ) : (
@@ -334,13 +341,13 @@ function Round({ part, idle, running }: { part: number; idle: boolean; running: 
             )}
           >
             <span className="flex min-w-0 items-center gap-1.5">
-              <Laptop aria-hidden className="size-3.5 shrink-0" />
-              <span className="truncate">Nothing installed on your computer</span>
+              <ShieldCheck aria-hidden className="size-3.5 shrink-0" />
+              <span className="truncate">Walled off from the rest of your computer</span>
             </span>
             {/* Hidden while the windows sit side by side below lg: both sides don't fit on one line there. */}
             <span className="hidden shrink-0 items-center gap-1.5 sm:flex md:max-lg:hidden">
               {ended && <Trash2 aria-hidden className="size-3.5" />}
-              {ended ? 'Sandbox deleted' : 'Deleted when the round ends'}
+              {ended ? 'Sandbox removed' : 'Removed when you submit'}
             </span>
           </div>
         </div>
@@ -348,16 +355,16 @@ function Round({ part, idle, running }: { part: number; idle: boolean; running: 
 
       <div className="flex min-w-0 flex-col md:h-full">
         <p className="mb-2 text-xs text-muted-foreground">What your team sees</p>
-        <div className={cn(WINDOW, 'flex flex-1 flex-col')}>
+        <div className={cn(WINDOW, '@container flex flex-1 flex-col')}>
           <div className={TITLE_BAR}>
             <span className="min-w-0 truncate">
-              <span className="max-sm:hidden">inplu.site · </span>Live round · Alex Morgan
+              <span className="max-sm:hidden">inplu.site · </span>Take-home · Alex Morgan
             </span>
-            <Marker dot={ended ? 'bg-muted-foreground/50' : 'bg-success'}>{ended ? 'Ended' : 'Live'}</Marker>
+            <Marker dot={ended ? 'bg-success' : 'bg-info'}>{ended ? 'Submitted' : 'In progress'}</Marker>
           </div>
-          {/* Fixed on phones; from md it fills the window, which is as tall as Alex's beside it. The rows sit in an
-              absolute layer so they never stretch the window. */}
-          <div className="relative h-[152px] md:h-auto md:flex-1">
+          {/* Fixed on phones (room for about three rows with the time above the text); from md it fills the window,
+              which is as tall as Alex's beside it. The rows sit in an absolute layer so they never stretch the window. */}
+          <div className="relative h-[184px] md:h-auto md:flex-1">
             <div className={cn(PANE, 'absolute inset-0 gap-1.5 p-3')}>
               <AnimatePresence initial={false}>
                 {rows.map(({ id, row }) => (
@@ -368,13 +375,15 @@ function Round({ part, idle, running }: { part: number; idle: boolean; running: 
               </AnimatePresence>
             </div>
           </div>
-          <div className="flex h-9 items-center gap-2 border-t px-4 text-xs text-muted-foreground">
+          {/* Room for the end line on two lines where the window is under 20rem wide (measured: at 320 px, and side by
+              side at 768). */}
+          <div className="flex h-[52px] items-center gap-2 border-t px-4 text-xs text-muted-foreground @xs:h-9">
             {!ended && <span>{rows.length === 0 ? 'No steps yet' : `${rows.length} ${rows.length === 1 ? 'step' : 'steps'} so far`}</span>}
             <AnimatePresence initial={false}>
               {ended && (
-                <motion.span key="end" {...appear} className="flex min-w-0 items-center gap-2 text-foreground">
-                  <Check aria-hidden className="size-3.5 shrink-0 text-success" />
-                  <span className="truncate">{rows.length} steps · Added to Alex Morgan’s report</span>
+                <motion.span key="end" {...appear} className="flex min-w-0 items-start gap-2 text-foreground">
+                  <Check aria-hidden className="mt-px size-3.5 shrink-0 text-success" />
+                  <span>{rows.length} steps over 5 days · Added to Alex Morgan’s report</span>
                 </motion.span>
               )}
             </AnimatePresence>
@@ -428,6 +437,15 @@ function Typed({ kind, text }: { kind: 'cmd' | 'you'; text: string }) {
 }
 
 function TermLine({ line }: { line: Line }) {
+  if (line.kind === 'day') {
+    return (
+      <span className="flex items-center gap-2 py-1 text-[11px] text-muted-foreground">
+        <span className="h-px flex-1 bg-border" />
+        {line.text}
+        <span className="h-px flex-1 bg-border" />
+      </span>
+    );
+  }
   if (line.kind === 'chip') {
     return (
       <span className="my-0.5 inline-flex items-start gap-1.5 rounded-[11px] border px-2 py-0.5 text-xs">
@@ -466,13 +484,18 @@ function TermLine({ line }: { line: Line }) {
   );
 }
 
+// Where the team's window is narrow (phones, and side by side below lg), the day and time sit on a line of their
+// own above the text, which would otherwise be squeezed into a thin column.
 function LogRow({ row }: { row: Row }) {
   const Icon = row.icon;
   return (
-    <div className="grid grid-cols-[2.5rem_1rem_minmax(0,1fr)] items-start gap-2 rounded-lg border px-3 py-1.5 text-sm">
-      <span className="text-xs leading-5 text-muted-foreground tabular-nums">{row.time}</span>
-      <Icon aria-hidden className={cn('mt-0.5 size-4', row.tone ? TONE[row.tone] : 'text-muted-foreground')} />
-      <span className="text-pretty">{row.text}</span>
+    <div className="grid grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2 rounded-lg border px-3 py-1.5 text-sm @sm:grid-cols-[4rem_1rem_minmax(0,1fr)]">
+      <span className="col-start-2 text-xs leading-4 whitespace-nowrap text-muted-foreground tabular-nums @sm:col-start-auto @sm:leading-5">{row.time}</span>
+      <Icon
+        aria-hidden
+        className={cn('col-start-1 row-start-2 mt-0.5 size-4 @sm:col-start-auto @sm:row-start-auto', row.tone ? TONE[row.tone] : 'text-muted-foreground')}
+      />
+      <span className="col-start-2 row-start-2 text-pretty @sm:col-start-auto @sm:row-start-auto">{row.text}</span>
     </div>
   );
 }

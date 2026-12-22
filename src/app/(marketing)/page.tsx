@@ -86,12 +86,12 @@ const FAQ: FaqItem[] = [
   {
     question: 'What comes after the report?',
     answer:
-      'Whatever steps your team uses. Inplu reviews the resume and portfolio alongside the sessions they shared. Your interviewers can run a live working round in our sandbox, or an AI interview can ask about their sessions, both built from the report. Then you decide, and the hiring record carries into onboarding. You choose the steps and their order.',
+      'Whatever steps your team uses. Inplu reviews the resume and portfolio alongside the sessions they shared. Candidates can do a take-home task in a sandbox on their own computer. Your interviewers can run a live working round, or an AI interview can ask about their sessions, both built from the report. Then you decide, and the hiring record carries into onboarding. You choose the steps and their order.',
   },
   {
-    question: 'Where do candidates do the live round?',
+    question: 'How does the take-home work?',
     answer:
-      'In a sandbox we host. They open a link in their browser and find the task files, an editor, a terminal and an AI agent ready, the same for every candidate. Nothing is installed or run on their own computer, and the sandbox is deleted when the round ends. Your interviewer can follow each step as it happens, and the record goes into the report.',
+      'If you add a take-home task, candidates start it with one command and it opens in a sandbox on their own computer, with the task files and an AI agent inside. They have up to a week. Nothing they or the agent run can reach the rest of their computer, and only what happens inside the sandbox is recorded. When they submit, the record goes into the report and the sandbox is removed.',
   },
   {
     question: 'Can you run the interview too?',
@@ -163,7 +163,7 @@ function Hero() {
               <Link href="#how-it-works">How it works</Link>
             </Button>
           </div>
-          <p className="mt-6 text-sm text-muted-foreground">No take-home test. For engineering, product, design, finance, data and operations.</p>
+          <p className="mt-6 text-sm text-muted-foreground">No take-home test to get started. For engineering, product, design, finance, data and operations.</p>
         </Reveal>
         <Reveal delay={0.1}>
           <HeroReportCard />
@@ -363,8 +363,8 @@ function Sandbox() {
         <Reveal>
           <SectionHeading
             id="sandbox-title"
-            title="Live rounds run in our sandbox."
-            lead="Candidates open a ready workspace in their browser and work there with an AI agent. Nothing runs on their own computer, and you can follow every step as it happens."
+            title="Take-home tasks run in a sandbox."
+            lead="Candidates work on the task in a sandbox on their own computer, for up to a week. Nothing they or the agent run can reach the rest of the computer, and your team can follow every step inside it."
           />
         </Reveal>
         <div className="mt-12">
@@ -376,7 +376,7 @@ function Sandbox() {
             <span>
               <strong className="font-medium">Only the sandbox is recorded.</strong>{' '}
               <span className="text-muted-foreground">
-                Candidates are told before they start, and the sandbox shows it the whole time. Nothing on their own computer is looked at, and the
+                Candidates are told before they start, and the sandbox shows it the whole time. Nothing else on their computer is looked at, and the
                 report never quotes what they write to the agent.
               </span>
             </span>
@@ -470,7 +470,7 @@ function Privacy() {
                   'Personal details are screened by our own model before any outside model analyses a session.',
                   'Raw transcripts are never stored.',
                   'A session that can’t be cleaned safely is refused and discarded.',
-                  'In a live round you work in our sandbox, in your browser. Nothing is installed on your computer, only the sandbox is recorded, and it’s deleted when the round ends.',
+                  'If there is a take-home, you work on it in a sandbox on your computer. It can’t reach your files, passwords or accounts, only what happens inside it is recorded, and it is removed when you submit.',
                 ]}
               />
             </div>
@@ -483,6 +483,9 @@ function Privacy() {
                 items={[
                   'You see the analysis: scores and remarks, the two checks, questions for the next round and answers from the report chat.',
                   'Prompts and raw transcripts stay out of the report. A secret that was found shows only as a masked preview.',
+                  'The report chat answers from the report only, never from the candidate’s prompts.',
+                  'For a take-home, you get the step log from the sandbox and nothing from the rest of the candidate’s computer.',
+                  'Only the panel an admin sets for an opening can see its candidates and reports, and every action is logged with who did it.',
                   'Cleaned data is deleted after the retention period.',
                 ]}
               />
