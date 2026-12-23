@@ -7,6 +7,7 @@
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { HERO_PROFILES, type HeroProfile } from '@/components/marketing/demo-report';
+import { WINDOW_LOOK } from '@/components/marketing/window-look';
 import { ScoreBar } from '@/components/marketing/score-bar';
 import { StatusBadge } from '@/components/marketing/status-badge';
 import { COMPUTED_CHECKS, DIMENSIONS, overallScore } from '@/lib/rubric';
@@ -40,8 +41,9 @@ export function HeroReportCard() {
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
     >
-      <div aria-hidden className="absolute -inset-x-6 -inset-y-8 -z-10 rounded-[2rem] bg-[radial-gradient(ellipse_at_top,var(--muted),transparent_70%)]" />
-      <div className="rounded-2xl border bg-card p-5 shadow-[0_1px_0_0_var(--border),0_24px_48px_-24px_rgb(0_0_0/0.18)] sm:p-6">
+      {/* A soft glow around the card. closest-side fades it out before every edge of its box, so it never shows one. */}
+      <div aria-hidden className="absolute -inset-x-10 -inset-y-12 -z-10 bg-[radial-gradient(closest-side,var(--muted)_60%,transparent)]" />
+      <div className={cn(WINDOW_LOOK, 'bg-card p-5 sm:p-6')}>
         <div className="flex items-start justify-between gap-4">
           <div className="relative h-10 min-w-0 flex-1">
           <AnimatePresence initial={false}>
@@ -58,7 +60,7 @@ export function HeroReportCard() {
               </span>
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium">{profile.name}</p>
-                <p className="text-xs text-muted-foreground">{profile.sessions} sessions shared</p>
+                <p className="text-xs whitespace-nowrap text-muted-foreground">{profile.sessions} sessions shared</p>
               </div>
             </motion.div>
           </AnimatePresence>
@@ -85,7 +87,8 @@ export function HeroReportCard() {
           <Badges profile={profile} />
         </div>
 
-        <div className="mt-4 flex justify-center gap-1.5" role="group" aria-label="Choose an example">
+        {/* Each dot is a 24 × 44 px button around a small visible dot; the negative margin keeps the row 6 px tall. */}
+        <div className="mt-4 -mb-[19px] flex justify-center" role="group" aria-label="Choose an example">
           {HERO_PROFILES.map((p, i) => (
             <button
               key={p.name}
@@ -93,11 +96,16 @@ export function HeroReportCard() {
               aria-label={`Show ${p.name}`}
               aria-pressed={i === index}
               onClick={() => setIndex(i)}
-              className={cn(
-                'h-1.5 rounded-full transition-all duration-300 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring',
-                i === index ? 'w-5 bg-foreground' : 'w-1.5 bg-muted-foreground/30 hover:bg-muted-foreground/60',
-              )}
-            />
+              className="group/dot -mt-[19px] grid h-11 w-6 place-items-center rounded-full outline-none"
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  'h-1.5 rounded-full transition-all duration-300 group-focus-visible/dot:outline-2 group-focus-visible/dot:outline-offset-2 group-focus-visible/dot:outline-ring',
+                  i === index ? 'w-5 bg-foreground' : 'w-1.5 bg-muted-foreground/30 group-hover/dot:bg-muted-foreground/60',
+                )}
+              />
+            </button>
           ))}
         </div>
       </div>

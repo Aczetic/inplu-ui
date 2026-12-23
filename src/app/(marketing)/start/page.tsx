@@ -39,7 +39,7 @@ async function StartBody({ searchParams }: { searchParams: PageProps<'/start'>['
     <>
       <Reveal>
         <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">Share how you work with coding agents.</h1>
-        <p className="mt-5 text-lg text-pretty text-muted-foreground">
+        <p className="mt-5 text-lg text-balance text-muted-foreground">
           A hiring team invited you to share a few of your past coding-agent sessions. They’ll see an analysis of how you work, not your
           prompts. Start by choosing the tool you use.
         </p>

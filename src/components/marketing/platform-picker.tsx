@@ -1,10 +1,12 @@
 // "Which coding agent do you use?": one card per tool in PLATFORMS (src/lib/brand.ts). Tools with a guide
-// link to it (carrying ?code=, or else ?c=, along: see CodeLink); the others show as coming soon. Used by /start, both
+// link to it (carrying ?code=, or else ?c=, along: see CodeLink); the others show as coming soon. The first
+// tool, which works today, spans both columns, and the rest sit two a row, so no cell is left empty. Used by /start, both
 // on its own and after a candidate asks for their code on a campaign's careers-page link.
 import { ArrowRight } from 'lucide-react';
 import { CodeLink } from '@/components/marketing/code-link';
 import { Reveal } from '@/components/marketing/reveal';
 import { CONTACT_EMAIL, PLATFORMS } from '@/lib/brand';
+import { cn } from '@/lib/utils';
 
 export function PlatformPicker({ className }: { className?: string }) {
   return (
@@ -14,7 +16,7 @@ export function PlatformPicker({ className }: { className?: string }) {
       </h2>
       <ul className="mt-4 grid gap-3 sm:grid-cols-2">
         {PLATFORMS.map((p, i) => (
-          <Reveal key={p.id} delay={i * 0.04} className="h-full">
+          <Reveal key={p.id} delay={i * 0.04} className={cn('h-full', i === 0 && 'sm:col-span-2')}>
             <li className="h-full">
               {p.path ? (
                 <CodeLink
@@ -40,7 +42,7 @@ export function PlatformPicker({ className }: { className?: string }) {
           </Reveal>
         ))}
       </ul>
-      <p className="mt-6 text-sm text-pretty text-muted-foreground">
+      <p className="mt-6 text-sm text-balance text-muted-foreground">
         Use a tool that isn’t ready yet? Write to{' '}
         <a href={`mailto:${CONTACT_EMAIL}`} className="text-foreground underline underline-offset-4">
           {CONTACT_EMAIL}

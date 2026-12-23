@@ -67,7 +67,8 @@ export function useTyped(text: string, start: boolean) {
   return reduce ? text : text.slice(0, count);
 }
 
-// A window frame for the scenes: a title bar and a body.
+// A window frame for the scenes: a title bar and a body. Nested in a stage it keeps the smaller corner; on its
+// own (the rubric window) it takes WINDOW_LOOK (window-look.ts) through `className`.
 export function Frame({ title, children, className }: { title: React.ReactNode; children: React.ReactNode; className?: string }) {
   return (
     <div className={cn('w-full max-w-md overflow-hidden rounded-xl border bg-background shadow-[0_24px_48px_-28px_rgb(0_0_0/0.35)]', className)}>

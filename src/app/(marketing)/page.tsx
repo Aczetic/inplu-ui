@@ -11,6 +11,7 @@ import { HowItWorksSteps } from '@/components/marketing/how-it-works';
 import { MeasureTiles } from '@/components/marketing/measure-tiles';
 import { NextStepsPanel } from '@/components/marketing/next-steps-panel';
 import { DEMO_HREF } from '@/components/marketing/nav-links';
+import { ReportChatDemo } from '@/components/marketing/report-chat-demo';
 import { ReportPreview } from '@/components/marketing/report-preview';
 import { Reveal } from '@/components/marketing/reveal';
 import { RubricEditor } from '@/components/marketing/rubric-editor';
@@ -20,12 +21,18 @@ import { TeamView } from '@/components/marketing/team-view';
 import { Button } from '@/components/ui/button';
 import { PRODUCT_NAME, PRODUCT_TAGLINE, CONTACT_EMAIL, LINKEDIN_URL } from '@/lib/brand';
 import { CATEGORIES, COMPUTED_CHECKS, DIMENSIONS } from '@/lib/rubric';
+import { cn } from '@/lib/utils';
 
 export const metadata: Metadata = {
   title: { absolute: `${PRODUCT_NAME}: ${PRODUCT_TAGLINE}` },
   description:
     'See how candidates work with AI, from real sessions they choose to share. Scored on your rubric, with live rounds and AI interviews built from their work.',
 };
+
+// The page's solid panels (the contact panel, the band under the full path): black in light mode; in dark mode a
+// raised panel a step lighter than the page, with a hairline edge and a faint top highlight, instead of a white slab.
+const DARK_PANEL =
+  'bg-foreground text-background dark:bg-card dark:text-foreground dark:shadow-[inset_0_1px_0_0_var(--border)] dark:ring-1 dark:ring-border';
 
 const DEMO_MAILTO = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`${PRODUCT_NAME} demo`)}`;
 
@@ -148,9 +155,9 @@ function Hero() {
               <span className="block">really works with&nbsp;AI.</span>
             </span>
           </h1>
-          <p className="mt-6 max-w-xl text-lg text-pretty text-muted-foreground">
+          <p className="mt-6 max-w-xl text-lg text-balance text-muted-foreground">
             Candidates share past sessions from their AI agent, picked by them. You get a report on how they frame problems, question the agent and
-            check their work, then build live rounds and AI interviews from it.
+            check their work, then build live rounds and AI interviews&nbsp;from&nbsp;it.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <Button asChild size="lg" className="h-11 px-5 text-[15px]">
@@ -163,7 +170,7 @@ function Hero() {
               <Link href="#how-it-works">How it works</Link>
             </Button>
           </div>
-          <p className="mt-6 text-sm text-muted-foreground">No take-home test to get started. For engineering, product, design, finance, data and operations.</p>
+          <p className="mt-6 text-sm text-balance text-muted-foreground">No take-home test to get started. For engineering, product, design, finance, data and operations.</p>
         </Reveal>
         <Reveal delay={0.1}>
           <HeroReportCard />
@@ -193,34 +200,38 @@ function HowItWorks() {
 function WhatYouGet() {
   return (
     <section id="report" aria-labelledby="report-title" className="scroll-mt-16 border-t bg-muted/30">
-      <div className="mx-auto grid max-w-6xl gap-12 px-4 py-20 sm:px-6 sm:py-28 lg:grid-cols-[1fr_1.15fr] lg:gap-16">
-        {/* The example report is taller than this column, so on desktop the column stays in view beside it, but
-            only when the window is tall enough to show all of it (measured: 847 px tall below xl, 779 px from
-            xl, plus the 80 px top). On shorter windows it scrolls normally, so its end is never hidden. */}
-        <Reveal className="lg:top-20 lg:self-start lg:[@media(min-height:940px)]:sticky xl:[@media(min-height:880px)]:sticky">
+      <div className="mx-auto grid max-w-6xl gap-12 px-4 py-20 sm:px-6 sm:py-28 lg:grid-cols-[1fr_1.15fr] lg:max-[1099px]:grid-cols-[1fr_1.05fr] lg:gap-16">
+        {/* The chat demo shows the last part, "Ask about this candidate", and the note sits under the example
+            report, so the two columns end level (measured: within 15 px from 1100 px wide; below that the report
+            gets a little less room, which keeps them within 15 px at 1024). */}
+        <Reveal>
           <SectionHeading
             id="report-title"
             title="A report you can act on."
             lead="One report per candidate, covering every session they shared."
           />
           <dl className="mt-10 space-y-6">
-            {REPORT_PARTS.map((part) => (
+            {REPORT_PARTS.map((part, i) => (
               <div key={part.title} className="border-l pl-4">
                 <dt className="font-medium">{part.title}</dt>
-                <dd className="mt-1 text-[15px] text-pretty text-muted-foreground">{part.body}</dd>
+                <dd className="mt-1 text-[15px] text-balance text-muted-foreground">
+                  {part.body}
+                  {/* The chat sets its own text styles; it only takes its place from the description. */}
+                  {i === REPORT_PARTS.length - 1 && <ReportChatDemo className="mt-4 text-foreground [text-wrap:wrap]" />}
+                </dd>
               </div>
             ))}
           </dl>
-          <p className="mt-10 flex items-start gap-3 rounded-xl border bg-background p-4 text-[15px]">
+        </Reveal>
+        <Reveal delay={0.1}>
+          <ReportPreview />
+          <p className="mt-6 flex items-start gap-3 rounded-xl border bg-background p-4 text-[15px]">
             <EyeOff aria-hidden className="mt-0.5 size-4 shrink-0" />
             <span>
               <strong className="font-medium">Recruiters see the analysis, not the prompts.</strong>{' '}
               <span className="text-muted-foreground">What the candidate typed stays out of the report.</span>
             </span>
           </p>
-        </Reveal>
-        <Reveal delay={0.1}>
-          <ReportPreview />
         </Reveal>
       </div>
     </section>
@@ -273,17 +284,21 @@ function WhatWeMeasure() {
 
         <Reveal className="mt-14">
           <h3 className="text-lg font-semibold tracking-tight">Two checks, measured directly</h3>
-          <p className="mt-1 text-[15px] text-muted-foreground">These aren’t scores. We check them directly in the sessions the candidate shares.</p>
+          <p className="mt-1 text-[15px] text-balance text-muted-foreground">These aren’t scores. We check them directly in the sessions the candidate shares.</p>
         </Reveal>
         <div className="mt-6 grid gap-4 md:grid-cols-2">
           {COMPUTED_CHECKS.map((check, i) => (
             <Reveal key={check.id} delay={i * 0.08} className="h-full">
-              <article className="h-full rounded-2xl border bg-card p-6 transition-[transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-[0_16px_32px_-20px_rgb(0_0_0/0.25)]">
-                <h4 className="font-medium">{check.name}</h4>
-                <p className="mt-1 text-sm text-pretty text-muted-foreground">{check.measures}</p>
-                <ul className="mt-5 space-y-2">
+              {/* Built like the category cards above. The results share the space under the header, so a check
+                  with two results ends level with one that has three. */}
+              <article className="flex h-full flex-col overflow-hidden rounded-2xl border bg-card transition-[transform,box-shadow] duration-300 hover:-translate-y-1 hover:shadow-[0_16px_32px_-20px_rgb(0_0_0/0.25)]">
+                <div className="border-b bg-muted/40 px-4 py-4 sm:px-6 sm:py-5">
+                  <h4 className="text-lg font-semibold tracking-tight">{check.name}</h4>
+                  <p className="mt-0.5 text-sm text-pretty text-muted-foreground">{check.measures}</p>
+                </div>
+                <ul className="flex flex-1 flex-col divide-y">
                   {Object.entries(check.values).map(([key, label]) => (
-                    <li key={key} className="flex items-center gap-2.5 text-sm">
+                    <li key={key} className="flex flex-1 items-center gap-2.5 px-4 py-3 text-sm sm:px-6">
                       <span aria-hidden className={`size-2 shrink-0 rounded-full ${CHECK_TONES[key] ?? 'bg-muted-foreground'}`} />
                       <span>{label}</span>
                     </li>
@@ -318,12 +333,13 @@ function Rubrics() {
             {RUBRIC_POINTS.map((point) => (
               <div key={point.title} className="border-l pl-4">
                 <dt className="font-medium">{point.title}</dt>
-                <dd className="mt-1 text-[15px] text-pretty text-muted-foreground">{point.body}</dd>
+                <dd className="mt-1 text-[15px] text-balance text-muted-foreground">{point.body}</dd>
               </div>
             ))}
           </dl>
         </Reveal>
-        <Reveal delay={0.1}>
+        {/* min-w-0: the role chips' row scrolls inside this column on phones instead of widening it. */}
+        <Reveal delay={0.1} className="min-w-0">
           <RubricEditor />
         </Reveal>
       </div>
@@ -346,7 +362,7 @@ function TheFullPath() {
           <FullPath />
         </div>
         <Reveal className="mt-6">
-          <p className="rounded-2xl bg-foreground px-6 py-5 text-[15px] text-pretty text-background sm:px-8">
+          <p className={cn(DARK_PANEL, 'rounded-2xl px-6 py-5 text-[15px] text-pretty sm:px-8')}>
             <strong className="font-medium">Use a live round, an AI interview, or both.</strong>{' '}
             <span className="opacity-70">Each one starts from what the report found in their sessions, so the questions are about work they really did.</span>
           </p>
@@ -387,11 +403,12 @@ function Sandbox() {
   );
 }
 
+// What each role on an opening's panel can do (AGENTS.md, "Team roles"), in similar lengths so the cards match.
 const PANEL_ROLES = [
-  { role: 'Viewer', body: 'Sees candidates and reports' },
-  { role: 'Editor', body: 'Invites, decides and retries' },
-  { role: 'Admin', body: 'Chooses the panel, closes the opening' },
-  { role: 'Owner', body: 'Everything' },
+  { role: 'Viewer', body: 'Sees the opening’s candidates and reports' },
+  { role: 'Editor', body: 'Invites, resends, revokes, retries and decides' },
+  { role: 'Admin', body: 'Chooses the panel, closes or deletes the opening' },
+  { role: 'Owner', body: 'Created the opening and can do everything' },
 ];
 
 function TeamSection() {
@@ -413,7 +430,7 @@ function TeamSection() {
             <Reveal key={r.role} delay={i * 0.06} className="h-full">
               <div className="h-full rounded-xl border bg-card px-4 py-3.5">
                 <p className="text-sm font-medium">{r.role}</p>
-                <p className="mt-0.5 text-sm text-muted-foreground">{r.body}</p>
+                <p className="mt-0.5 text-sm text-pretty text-muted-foreground">{r.body}</p>
               </div>
             </Reveal>
           ))}
@@ -458,19 +475,20 @@ function Privacy() {
             lead="Every session is cleaned before anything is saved. Here is what that means on each side."
           />
         </Reveal>
-        <div className="mt-12 grid gap-4 md:grid-cols-2">
+        {/* Side by side from lg; below that the cards stack, as at md their lists would end two lines apart. */}
+        <div className="mt-12 grid gap-4 lg:grid-cols-2">
           <Reveal className="h-full">
             <div className="h-full rounded-2xl border bg-card p-6 sm:p-8">
               <h3 className="text-lg font-semibold tracking-tight">For candidates</h3>
               <CheckList
                 className="mt-6"
                 items={[
-                  'You choose which sessions to share. Nothing you don’t pick is uploaded.',
+                  'You choose which sessions to share. Nothing you don’t pick\u00a0is\u00a0uploaded.',
                   'Secrets (API keys, passwords, tokens, private keys) and personal details like usernames are removed before anything is saved.',
-                  'Personal details are screened by our own model before any outside model analyses a session.',
+                  'Personal details are screened by our own model before any outside model analyses\u00a0a\u00a0session.',
                   'Raw transcripts are never stored.',
                   'A session that can’t be cleaned safely is refused and discarded.',
-                  'If there is a take-home, you work on it in a sandbox on your computer. It can’t reach your files, passwords or accounts, only what happens inside it is recorded, and it is removed when you submit.',
+                  'If there is a take-home, you work on it in a sandbox on your computer. It can’t reach your files, passwords or accounts, only what happens inside it is recorded, and it is removed when\u00a0you\u00a0submit.',
                 ]}
               />
             </div>
@@ -482,10 +500,10 @@ function Privacy() {
                 className="mt-6"
                 items={[
                   'You see the analysis: scores and remarks, the two checks, questions for the next round and answers from the report chat.',
-                  'Prompts and raw transcripts stay out of the report. A secret that was found shows only as a masked preview.',
+                  'Prompts and raw transcripts stay out of the report. A secret that was found shows only as a\u00a0masked\u00a0preview.',
                   'The report chat answers from the report only, never from the candidate’s prompts.',
                   'For a take-home, you get the step log from the sandbox and nothing from the rest of the candidate’s computer.',
-                  'Only the panel an admin sets for an opening can see its candidates and reports, and every action is logged with who did it.',
+                  'Only the panel an admin sets for an opening can see its candidates and reports, and every action is logged with\u00a0who\u00a0did\u00a0it.',
                   'Cleaned data is deleted after the retention period.',
                 ]}
               />
@@ -501,8 +519,21 @@ function Faq() {
   return (
     <section id="faq" aria-labelledby="faq-title" className="scroll-mt-16 border-t">
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-20 sm:px-6 sm:py-28 lg:grid-cols-[1fr_1.6fr] lg:gap-16">
-        <Reveal>
-          <SectionHeading id="faq-title" title="Questions we get asked." />
+        {/* On desktop the heading stays in view beside the questions. */}
+        <Reveal className="lg:sticky lg:top-24 lg:self-start">
+          <SectionHeading
+            id="faq-title"
+            title="Questions we get asked."
+            lead={
+              <>
+                Not answered here? Write to{' '}
+                <a className="text-foreground underline underline-offset-4" href={`mailto:${CONTACT_EMAIL}`}>
+                  {CONTACT_EMAIL}
+                </a>{' '}
+                and we’ll get back to you.
+              </>
+            }
+          />
         </Reveal>
         <Reveal delay={0.08}>
           <FaqList items={FAQ} />
@@ -517,7 +548,7 @@ function Contact() {
     <section id="contact" aria-labelledby="contact-title" className="scroll-mt-16 border-t">
       <div className="mx-auto max-w-6xl px-4 py-20 sm:px-6 sm:py-28">
         <Reveal>
-          <div className="relative overflow-hidden rounded-3xl bg-foreground px-6 py-14 text-background sm:px-12 sm:py-20">
+          <div className={cn(DARK_PANEL, 'relative overflow-hidden rounded-3xl px-6 py-14 sm:px-12 sm:py-20')}>
             <h2 id="contact-title" className="max-w-2xl text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
               Try it on your next hiring round.
             </h2>
@@ -525,7 +556,7 @@ function Contact() {
               Tell us which roles you’re hiring for. We’ll walk you through a report, then set up the opening, its rubric and your first invites.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
-              <Button asChild size="lg" variant="secondary" className="h-11 px-5 text-[15px]">
+              <Button asChild size="lg" variant="secondary" className="h-11 px-5 text-[15px] dark:bg-foreground dark:text-background dark:hover:bg-foreground/90">
                 <a href={DEMO_MAILTO}>
                   Book a demo
                   <ArrowRight data-icon="inline-end" />
@@ -535,12 +566,12 @@ function Contact() {
                 asChild
                 size="lg"
                 variant="ghost"
-                className="h-11 px-5 text-[15px] text-background hover:bg-background/10 hover:text-background dark:hover:bg-background/10"
+                className="h-11 px-5 text-[15px] text-background hover:bg-background/10 hover:text-background dark:text-foreground dark:hover:bg-foreground/10 dark:hover:text-foreground"
               >
                 <Link href="/login">Sign in</Link>
               </Button>
             </div>
-            <p className="mt-8 text-sm opacity-60">
+            <p className="mt-8 text-sm text-balance opacity-60">
               Or write to <a className="underline underline-offset-4" href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>, or find us on{' '}
               <a className="underline underline-offset-4" href={LINKEDIN_URL} target="_blank" rel="noreferrer">
                 LinkedIn

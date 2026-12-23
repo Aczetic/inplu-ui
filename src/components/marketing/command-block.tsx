@@ -9,7 +9,8 @@ export function CommandBlock({ command, prompt = '$', className }: { command: st
         {prompt}
       </span>
       <code className="min-w-0 flex-1 py-1.5 [overflow-wrap:anywhere]">{command}</code>
-      <CopyButton value={command} label="Copy command" />
+      {/* A 44 px target on touch screens; the negative margin keeps the box the same height. */}
+      <CopyButton value={command} label="Copy command" className="pointer-coarse:-m-2 pointer-coarse:size-11" />
     </div>
   );
 }

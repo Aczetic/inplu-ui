@@ -31,8 +31,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { appear, useAutoAdvance, useEntries, usePhase, useReduceMotion, useTyped } from '@/components/marketing/scene-kit';
+import { WINDOW_LOOK } from '@/components/marketing/window-look';
 import { cn } from '@/lib/utils';
 
 const PART_MS = 9000;
@@ -193,8 +194,10 @@ function roundState(part: number, phase: number) {
 }
 
 export function SandboxRound() {
-  const ref = useRef<HTMLDivElement>(null);
-  const inView = useInView(ref, { amount: 0.25 });
+  // The windows, not the strip, start the round and keep it moving: on phones the strip is well above them,
+  // so a reader reaching the windows sees the round from its start.
+  const windows = useRef<HTMLElement>(null);
+  const inView = useInView(windows, { amount: 0.4 });
   const { index, nonce, running, pick, rootProps } = useAutoAdvance(PARTS.length, PART_MS, inView);
   // Each entry remounts the round, so it replays instead of having finished unseen.
   const [entries, enter] = useEntries();
@@ -204,9 +207,17 @@ export function SandboxRound() {
   // The first entry starts the round where it is (still empty, as the server sent it), so only later entries
   // remount it.
   const key = `${active}-${Math.max(entries, 1)}-${nonce}`;
+  // Whether this part 1 came round by itself after part 3 (not picked, not a new entry): then it opens with its
+  // first beats already in place, so neither window stands empty (see Round's `resume`).
+  const [last, setLast] = useState({ active, entries, nonce });
+  const [looped, setLooped] = useState(false);
+  if (last.active !== active || last.entries !== entries || last.nonce !== nonce) {
+    setLast({ active, entries, nonce });
+    setLooped(active === 0 && last.active === PARTS.length - 1 && last.entries === entries && last.nonce === nonce);
+  }
 
   return (
-    <motion.div ref={ref} onViewportEnter={enter} viewport={{ amount: 0.25 }} {...rootProps}>
+    <motion.div {...rootProps}>
       <ol aria-label="Example take-home, in three parts" className="grid grid-cols-3 gap-2 lg:gap-4">
         {PARTS.map((p, i) => {
           const isActive = i === active;
@@ -222,7 +233,7 @@ export function SandboxRound() {
                   isActive ? 'border-foreground/20 bg-background text-foreground' : 'text-muted-foreground hover:bg-background/60',
                 )}
               >
-                <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-[4px] border text-[11px] font-medium tabular-nums lg:size-6 lg:rounded-[5px] lg:text-xs">
+                <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-[4px] border text-xs font-medium tabular-nums lg:size-6 lg:rounded-[5px]">
                   {i + 1}
                 </span>
                 <span className="lg:hidden">{p.short}</span>{' '}
@@ -252,17 +263,18 @@ export function SandboxRound() {
       </ol>
       {/* Below lg: the active part's title and line, as tall as the longest (measured: part 3's line takes four
           lines at 320 px, three from 375 and two from sm). */}
-      <div aria-hidden className="mt-3 h-[108px] min-[375px]:h-[88px] sm:h-[68px] lg:hidden">
+      {/* The text sits at the bottom of the space, so the gap above the windows stays the same for every part. */}
+      <div aria-hidden className="relative mt-3 h-[108px] min-[375px]:h-[88px] sm:h-[68px] lg:hidden">
         <AnimatePresence initial={false}>
-          <motion.div key={active} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }}>
+          <motion.div key={active} className="absolute inset-x-0 bottom-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }}>
             <p className="font-medium">{PARTS[active].title}</p>
-            <p className="mt-1 text-sm text-pretty text-muted-foreground">{PARTS[active].line}</p>
+            <p className="mt-1 text-sm text-balance text-muted-foreground">{PARTS[active].line}</p>
           </motion.div>
         </AnimatePresence>
       </div>
 
-      <figure className="mt-4 lg:mt-8">
-        <Round key={key} part={active} idle={entries === 0} running={running} />
+      <motion.figure ref={windows} onViewportEnter={enter} viewport={{ amount: 0.4 }} className="mt-4 lg:mt-8">
+        <Round key={key} part={active} idle={entries === 0} running={running} resume={looped} />
         {/* The whole story until a part is picked, however far the round has played; then the story up to that part. */}
         <div className="sr-only">
           {PARTS.slice(0, nonce === 0 ? PARTS.length : active + 1).map((p) => (
@@ -274,27 +286,38 @@ export function SandboxRound() {
           {nonce > 0 && `Part ${active + 1} of ${PARTS.length}: ${PARTS[active].title}`}
         </p>
         <figcaption className="sr-only">Example only. Names are made up.</figcaption>
-      </figure>
+      </motion.figure>
     </motion.div>
   );
 }
 
+// When part 1 comes round again after part 3, it opens with its beats up to the task already shown.
+const RESUME_BEATS = PARTS[0].beats.findIndex((b) => b.task) + 1;
+
 // Both windows for one part. Remounted for each part: what earlier parts left on screen is there at once
 // (AnimatePresence initial={false}), and only this part's beats arrive. Coming back to part 1 fades in a
-// fresh sandbox (not on the server's first render, which must stay visible). The recording dot pulses only
-// while the round moves on by itself.
-function Round({ part, idle, running }: { part: number; idle: boolean; running: boolean }) {
-  const phase = usePhase(
-    PARTS[part].beats.map((b) => b.at),
-    idle,
-  );
+// fresh sandbox (not on the server's first render, which must stay visible); when it came round by itself
+// (`resume`), its first beats are already in place and the rest keep their spacing, so neither window is
+// ever empty. The recording dot pulses only while the round moves on by itself.
+function Round({ part, idle, running, resume }: { part: number; idle: boolean; running: boolean; resume: boolean }) {
+  const beats = PARTS[part].beats;
+  const skip = resume ? RESUME_BEATS : 0;
+  const offset = skip ? beats[skip - 1].at : 0;
+  const phase =
+    skip +
+    usePhase(
+      beats.slice(skip).map((b) => b.at - offset),
+      idle,
+    );
   const { lines, rows, task, ended, flash, typing } = roundState(part, phase);
+  const terminal = useWholeEntries();
+  const log = useWholeEntries();
 
   return (
     <motion.div
       aria-hidden
       className="grid gap-4 md:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] md:gap-5"
-      initial={part === 0 && !idle ? { opacity: 0 } : false}
+      initial={part === 0 && !idle ? { opacity: resume ? 0.5 : 0 } : false}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.3 }}
     >
@@ -319,12 +342,12 @@ function Round({ part, idle, running }: { part: number; idle: boolean; running: 
               )}
             </AnimatePresence>
           </div>
-          {/* New lines come in at the bottom and push older ones up and out under the fade. With the task slot,
-              input row and status bar, the window is 390 px tall on phones, 430 px at md and 410 px from lg. */}
-          <div className={cn(PANE, 'h-[200px] gap-1 px-4 py-3 md:h-[240px]')}>
+          {/* Lines fill from the top; once the pane is full the oldest go, a whole line at a time. With the task
+              slot, input row and status bar, the window is 390 px tall on phones, 430 px at md and 410 px from lg. */}
+          <div ref={terminal} className={cn(PANE, 'h-[200px] gap-1 px-4 py-3 md:h-[240px]')}>
             <AnimatePresence initial={false}>
               {lines.slice(-KEEP).map(({ id, line }) => (
-                <motion.div key={id} layout="position" {...appear} className="shrink-0">
+                <motion.div key={id} {...appear} className="shrink-0">
                   <TermLine line={line} />
                 </motion.div>
               ))}
@@ -334,14 +357,15 @@ function Round({ part, idle, running }: { part: number; idle: boolean; running: 
             {typing ? <Typed key={typing.id} kind={typing.kind} text={typing.text} /> : <Prompt kind="you" muted />}
             {!typing && <span className="truncate font-sans text-muted-foreground">Ask the agent or run a command</span>}
           </div>
+          {/* Lights up green when part 2's chip appears, echoing its shield, then goes back. */}
           <div
             className={cn(
-              'flex h-8 items-center justify-between gap-3 border-t px-4 text-[11px] transition-colors duration-500',
-              flash ? 'bg-muted text-foreground' : 'text-muted-foreground',
+              'flex h-8 items-center justify-between gap-3 border-t px-4 text-xs transition-colors duration-500',
+              flash ? 'border-success/40 bg-success/15 text-foreground' : 'text-muted-foreground',
             )}
           >
             <span className="flex min-w-0 items-center gap-1.5">
-              <ShieldCheck aria-hidden className="size-3.5 shrink-0" />
+              <ShieldCheck aria-hidden className={cn('size-3.5 shrink-0 transition-colors duration-500', flash && 'text-success')} />
               <span className="truncate">Walled off from the rest of your computer</span>
             </span>
             {/* Hidden while the windows sit side by side below lg: both sides don't fit on one line there. */}
@@ -356,34 +380,37 @@ function Round({ part, idle, running }: { part: number; idle: boolean; running: 
       <div className="flex min-w-0 flex-col md:h-full">
         <p className="mb-2 text-xs text-muted-foreground">What your team sees</p>
         <div className={cn(WINDOW, '@container flex flex-1 flex-col')}>
+          {/* The address shows only where the window is wide enough for all of the title. */}
           <div className={TITLE_BAR}>
-            <span className="min-w-0 truncate">
-              <span className="max-sm:hidden">inplu.site · </span>Take-home · Alex Morgan
+            <span className="min-w-0 whitespace-nowrap">
+              <span className="@max-md:hidden">inplu.site · </span>Take-home · Alex Morgan
             </span>
             <Marker dot={ended ? 'bg-success' : 'bg-info'}>{ended ? 'Submitted' : 'In progress'}</Marker>
           </div>
-          {/* Fixed on phones (room for about three rows with the time above the text); from md it fills the window,
-              which is as tall as Alex's beside it. The rows sit in an absolute layer so they never stretch the window. */}
-          <div className="relative h-[184px] md:h-auto md:flex-1">
-            <div className={cn(PANE, 'absolute inset-0 gap-1.5 p-3')}>
+          {/* Fixed on phones (room for five rows at 375 px); from md it fills the window, which is as tall as
+              Alex's beside it. Rows fill from the top, and once it's full the oldest go. They sit in an absolute
+              layer so they never stretch the window. */}
+          <div className="relative h-[280px] md:h-auto md:flex-1">
+            <div ref={log} className={cn(PANE, 'absolute inset-0 gap-1.5 p-3')}>
               <AnimatePresence initial={false}>
                 {rows.map(({ id, row }) => (
-                  <motion.div key={id} layout="position" {...appear} className="shrink-0">
+                  <motion.div key={id} {...appear} className="shrink-0">
                     <LogRow row={row} />
                   </motion.div>
                 ))}
               </AnimatePresence>
             </div>
           </div>
-          {/* Room for the end line on two lines where the window is under 20rem wide (measured: at 320 px, and side by
-              side at 768). */}
-          <div className="flex h-[52px] items-center gap-2 border-t px-4 text-xs text-muted-foreground @xs:h-9">
+          {/* As tall as Alex's status bar, on one line: where the window is under 24rem wide (phones, and side by
+              side below lg) the end line is the short one. */}
+          <div className="flex h-8 items-center gap-2 border-t px-4 text-xs whitespace-nowrap text-muted-foreground">
             {!ended && <span>{rows.length === 0 ? 'No steps yet' : `${rows.length} ${rows.length === 1 ? 'step' : 'steps'} so far`}</span>}
             <AnimatePresence initial={false}>
               {ended && (
-                <motion.span key="end" {...appear} className="flex min-w-0 items-start gap-2 text-foreground">
-                  <Check aria-hidden className="mt-px size-3.5 shrink-0 text-success" />
-                  <span>{rows.length} steps over 5 days · Added to Alex Morgan’s report</span>
+                <motion.span key="end" {...appear} className="flex min-w-0 items-center gap-2 text-foreground">
+                  <Check aria-hidden className="size-3.5 shrink-0 text-success" />
+                  <span className="@max-sm:hidden">{rows.length} steps over 5 days · Added to Alex Morgan’s report</span>
+                  <span className="@sm:hidden">{rows.length} steps · Added to the report</span>
                 </motion.span>
               )}
             </AnimatePresence>
@@ -394,10 +421,39 @@ function Round({ part, idle, running }: { part: number; idle: boolean; running: 
   );
 }
 
-const WINDOW = 'overflow-hidden rounded-xl border bg-background shadow-[0_24px_48px_-28px_rgb(0_0_0/0.35)]';
+const WINDOW = cn(WINDOW_LOOK, 'overflow-hidden bg-background');
 const TITLE_BAR = 'flex h-9 items-center justify-between gap-3 border-b px-4 text-xs text-muted-foreground';
-const PANE = 'flex flex-col justify-end overflow-hidden [mask-image:linear-gradient(to_bottom,transparent,black_2.5rem)]';
+const PANE = 'relative flex flex-col overflow-hidden';
 const TONE: Record<Tone, string> = { danger: 'text-danger', warning: 'text-warning', success: 'text-success' };
+
+// Keeps a pane (the terminal, the team's log) showing whole entries only: once they no longer fit, the oldest
+// are hidden, so the newest stay in view and the first one shown is never cut in half. Checked before every
+// paint and whenever the pane changes size. Returns the ref for the pane, whose children are the entries.
+function useWholeEntries() {
+  const ref = useRef<HTMLDivElement>(null);
+  const fit = () => {
+    const pane = ref.current;
+    if (!pane) return;
+    const items = [...pane.children] as HTMLElement[];
+    items.forEach((el) => (el.hidden = false));
+    const end = items.at(-1);
+    if (!end) return;
+    const style = getComputedStyle(pane);
+    const room = pane.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    const bottom = end.offsetTop + end.offsetHeight;
+    let first = 0;
+    while (first < items.length - 1 && bottom - items[first].offsetTop > room) first++;
+    items.slice(0, first).forEach((el) => (el.hidden = true));
+  };
+  useLayoutEffect(fit);
+  useLayoutEffect(() => {
+    if (!ref.current) return;
+    const observer = new ResizeObserver(fit);
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+  return ref;
+}
 
 // The words carry the state; the dot only backs them up.
 function Marker({ dot, children }: { dot: string; children: React.ReactNode }) {
@@ -439,7 +495,7 @@ function Typed({ kind, text }: { kind: 'cmd' | 'you'; text: string }) {
 function TermLine({ line }: { line: Line }) {
   if (line.kind === 'day') {
     return (
-      <span className="flex items-center gap-2 py-1 text-[11px] text-muted-foreground">
+      <span className="flex items-center gap-2 py-1 text-xs text-muted-foreground">
         <span className="h-px flex-1 bg-border" />
         {line.text}
         <span className="h-px flex-1 bg-border" />
@@ -467,7 +523,7 @@ function TermLine({ line }: { line: Line }) {
       <span aria-hidden className="flex h-5 items-center">
         {lead[line.kind]}
       </span>
-      <span className={cn('break-words', line.kind === 'out' && 'text-muted-foreground')}>
+      <span className={cn('break-words text-pretty', line.kind === 'out' && 'text-muted-foreground')}>
         {line.kind === 'ran' || line.kind === 'edited' ? (
           <>
             <span className="text-muted-foreground">{line.kind === 'ran' ? 'Ran' : 'Edited'}</span> {line.text}
@@ -484,18 +540,18 @@ function TermLine({ line }: { line: Line }) {
   );
 }
 
-// Where the team's window is narrow (phones, and side by side below lg), the day and time sit on a line of their
-// own above the text, which would otherwise be squeezed into a thin column.
+// Where the team's window is very narrow (under 20rem: a 320 px phone, and side by side at md), the day and time
+// sit on a line of their own above the text, which would otherwise be squeezed into a thin column.
 function LogRow({ row }: { row: Row }) {
   const Icon = row.icon;
   return (
-    <div className="grid grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2 rounded-lg border px-3 py-1.5 text-sm @sm:grid-cols-[4rem_1rem_minmax(0,1fr)]">
-      <span className="col-start-2 text-xs leading-4 whitespace-nowrap text-muted-foreground tabular-nums @sm:col-start-auto @sm:leading-5">{row.time}</span>
+    <div className="grid grid-cols-[1rem_minmax(0,1fr)] items-start gap-x-2 rounded-lg border px-3 py-1.5 text-sm @xs:grid-cols-[4rem_1rem_minmax(0,1fr)]">
+      <span className="col-start-2 text-xs leading-4 whitespace-nowrap text-muted-foreground tabular-nums @xs:col-start-auto @xs:leading-5">{row.time}</span>
       <Icon
         aria-hidden
-        className={cn('col-start-1 row-start-2 mt-0.5 size-4 @sm:col-start-auto @sm:row-start-auto', row.tone ? TONE[row.tone] : 'text-muted-foreground')}
+        className={cn('col-start-1 row-start-2 mt-0.5 size-4 @xs:col-start-auto @xs:row-start-auto', row.tone ? TONE[row.tone] : 'text-muted-foreground')}
       />
-      <span className="col-start-2 row-start-2 text-pretty @sm:col-start-auto @sm:row-start-auto">{row.text}</span>
+      <span className="col-start-2 row-start-2 text-pretty @xs:col-start-auto @xs:row-start-auto">{row.text}</span>
     </div>
   );
 }

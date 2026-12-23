@@ -9,7 +9,10 @@ export function FaqList({ items, className }: { items: FaqItem[]; className?: st
     <Accordion type="single" collapsible className={cn('border-t', className)}>
       {items.map((item) => (
         <AccordionItem key={item.question} value={item.question} className="border-b">
-          <AccordionTrigger className="py-4 text-base hover:no-underline">{item.question}</AccordionTrigger>
+          {/* font-medium like the page's other titles; the chevron (16 px) moved down 4 px to the middle of the first 24 px line. */}
+          <AccordionTrigger className="py-4 text-base font-medium hover:no-underline [&_[data-slot=accordion-trigger-icon]]:mt-1">
+            {item.question}
+          </AccordionTrigger>
           <AccordionContent className="pb-5 text-[15px] leading-relaxed text-pretty text-muted-foreground">{item.answer}</AccordionContent>
         </AccordionItem>
       ))}

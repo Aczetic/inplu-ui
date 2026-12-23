@@ -12,6 +12,7 @@ import { Check, FileSpreadsheet } from 'lucide-react';
 import { useId, useRef } from 'react';
 import { ALEX_REPORT, DEMO_OVERALL, HERO_PROFILES } from '@/components/marketing/demo-report';
 import { appear, useAutoAdvance, useEntries, usePhase } from '@/components/marketing/scene-kit';
+import { WINDOW_LOOK } from '@/components/marketing/window-look';
 import { overallScore } from '@/lib/rubric';
 import { StatusBadge } from '@/components/marketing/status-badge';
 import { scoreColor } from '@/lib/score-color';
@@ -52,7 +53,7 @@ export function TeamView() {
       onViewportEnter={enter}
       viewport={{ amount: 0.25 }}
       {...rootProps}
-      className="overflow-hidden rounded-2xl border bg-background shadow-[0_24px_48px_-28px_rgb(0_0_0/0.3)]"
+      className={cn(WINDOW_LOOK, 'overflow-hidden bg-background')}
     >
       <div className="flex h-9 items-center border-b px-4 text-xs text-muted-foreground">inplu.site · Acme hiring</div>
       <div role="tablist" aria-label="Example dashboard" onKeyDown={onKeyDown} className="flex gap-1 border-b px-2 sm:px-4">
@@ -70,7 +71,7 @@ export function TeamView() {
               tabIndex={active ? 0 : -1}
               onClick={() => pick(i)}
               className={cn(
-                'relative rounded-md px-3 py-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                'relative rounded-md px-3 py-2.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background pointer-coarse:h-11',
                 active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground',
               )}
             >
@@ -91,8 +92,15 @@ export function TeamView() {
           );
         })}
       </div>
-      {/* Sized to the tallest tab with its padding: Invites on phones (Activity at 320 px), Pipeline from sm. */}
-      <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${index}`} tabIndex={0} className="relative h-[380px] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset sm:h-[352px]">
+      {/* Sized to the tallest tab with its padding (measured: Activity, 374 px at 320; Invites, 362 px at 375 and
+          354 px from 390; Pipeline and Invites, 351 px from sm). Pipeline, the first tab, is 330 px on phones. */}
+      <div
+        role="tabpanel"
+        id={`${id}-panel`}
+        aria-labelledby={`${id}-tab-${index}`}
+        tabIndex={0}
+        className="relative h-[374px] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset min-[360px]:h-[362px] min-[390px]:h-[354px] sm:h-[352px]"
+      >
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={key}
@@ -204,10 +212,12 @@ function InvitesScene({ idle }: SceneProps) {
   const phase = usePhase([500, 1100, 1400, 1700, 2000, 2800, 3100], idle);
   const shown = Math.max(0, Math.min(PEOPLE.length, phase - 1));
   return (
-    <div className="grid h-full gap-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)] sm:gap-4">
+    // The drop zone is as tall as the preview beside it from sm, and a short strip on phones; the send row sits
+    // right under the preview.
+    <div className="grid gap-3 sm:grid-cols-[minmax(0,0.8fr)_minmax(0,1fr)] sm:gap-4">
       <div className="flex flex-col">
         <p className="text-xs text-muted-foreground">Paste addresses or drop a CSV</p>
-        <div className="mt-2 grid flex-1 place-items-center rounded-lg border border-dashed p-4 max-sm:min-h-[88px]">
+        <div className="mt-2 grid flex-1 place-items-center rounded-lg border border-dashed p-3 max-sm:min-h-14">
           <AnimatePresence>
             {phase >= 1 ? (
               <motion.span
@@ -228,7 +238,8 @@ function InvitesScene({ idle }: SceneProps) {
       </div>
       <div className="flex min-h-0 flex-col">
         <p className="text-xs text-muted-foreground">Preview · {ALEX_REPORT.role}</p>
-        <ul className="mt-2 space-y-1.5">
+        {/* Room for all four rows from the start, so the send row doesn't move as they arrive. */}
+        <ul className="mt-2 min-h-[146px] space-y-1.5 sm:min-h-[178px]">
           {PEOPLE.slice(0, shown).map(([name, email]) => (
             <motion.li key={email} {...appear} className="flex items-baseline justify-between gap-3 rounded-md border px-3 py-1.5 sm:py-2">
               <span className="truncate text-sm">{name}</span>
@@ -236,7 +247,7 @@ function InvitesScene({ idle }: SceneProps) {
             </motion.li>
           ))}
         </ul>
-        <div className="mt-auto flex items-center justify-between gap-3 pt-3">
+        <div className="flex items-center justify-between gap-3 pt-3">
           <span className="min-w-0 text-xs">
             {phase >= 7 && (
               <motion.span {...appear} className="flex items-center gap-2">
@@ -284,7 +295,7 @@ function ActivityScene({ idle }: SceneProps) {
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
             className="flex items-center gap-3 rounded-lg border px-3 py-1.5 sm:py-2"
           >
-            <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-[11px] font-medium">
+            <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-xs font-medium">
               {e.who}
             </span>
             <span className="min-w-0 flex-1 text-sm text-pretty sm:truncate">{e.text}</span>

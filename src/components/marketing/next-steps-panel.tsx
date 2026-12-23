@@ -8,6 +8,8 @@ import { AnimatePresence, motion, useInView } from 'motion/react';
 import { Check } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Bubble, Typing, useReduceMotion } from '@/components/marketing/scene-kit';
+import { WINDOW_LOOK } from '@/components/marketing/window-look';
+import { cn } from '@/lib/utils';
 
 // Example questions from a report, each pointing at the session it came from. Made up.
 const QUESTIONS = [
@@ -42,8 +44,9 @@ export function NextStepsPanel() {
   const between = (from: number, to: number) => !reduce && elapsed >= from && elapsed < to;
 
   return (
-    <div ref={ref} className="grid divide-y overflow-hidden rounded-2xl border bg-card md:grid-cols-2 md:divide-x md:divide-y-0">
-      <div className="p-6 sm:p-8">
+    // Less padding on narrow phones, where the page's own margin already takes some of the width.
+    <div ref={ref} className={cn(WINDOW_LOOK, 'grid divide-y overflow-hidden bg-card md:grid-cols-2 md:divide-x md:divide-y-0')}>
+      <div className="p-4 min-[375px]:p-6 sm:p-8">
         <h3 className="text-lg font-semibold tracking-tight">Questions for the next round</h3>
         <p className="mt-2 text-[15px] leading-relaxed text-pretty text-muted-foreground">
           Tied to moments in the candidate’s sessions: where they were strong, and where to push.
@@ -66,7 +69,7 @@ export function NextStepsPanel() {
                 {i + 1}
               </motion.span>
               <div>
-                <p className="text-sm text-pretty">{q.text}</p>
+                <p className="text-sm text-balance">{q.text}</p>
                 <p className="mt-1 text-xs text-muted-foreground">{q.source}</p>
               </div>
             </motion.li>
@@ -74,7 +77,7 @@ export function NextStepsPanel() {
         </ol>
       </div>
 
-      <div className="p-6 sm:p-8">
+      <div className="p-4 min-[375px]:p-6 sm:p-8">
         <h3 className="text-lg font-semibold tracking-tight">Their answers, in the report</h3>
         <p className="mt-2 text-[15px] leading-relaxed text-pretty text-muted-foreground">
           An AI interview asks each candidate about their own sessions and adds what they said to the report.
@@ -85,7 +88,7 @@ export function NextStepsPanel() {
             {between(CHAT.interviewerTyping, CHAT.interviewer) && <Typing key="t1" side="left" />}
             {at(CHAT.interviewer) && (
               <Bubble key="q" side="left" who="AI interviewer">
-                In session 2 the agent suggested a longer timeout. You said no. Why?
+                In session 2 the agent suggested a longer timeout. You&nbsp;said&nbsp;no.&nbsp;Why?
               </Bubble>
             )}
             {between(CHAT.candidateTyping, CHAT.candidate) && <Typing key="t2" side="right" />}

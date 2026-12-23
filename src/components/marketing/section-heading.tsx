@@ -14,7 +14,7 @@ export function SectionHeading({ title, lead, className, id }: SectionHeadingPro
       <h2 id={id} className="text-2xl font-semibold tracking-tight text-balance sm:text-[1.75rem] sm:leading-tight">
         {title}
       </h2>
-      {lead && <p className="mt-4 text-base text-pretty text-muted-foreground sm:text-lg">{lead}</p>}
+      {lead && <p className="mt-4 text-base text-balance text-muted-foreground sm:text-lg">{lead}</p>}
     </div>
   );
 }

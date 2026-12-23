@@ -6,9 +6,10 @@ import { PRODUCT_NAME, CONTACT_EMAIL, LINKEDIN_URL } from '@/lib/brand';
 export function SiteFooter() {
   return (
     <footer className="border-t">
-      <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1.5fr_1fr_1fr]">
+      {/* The link columns take the width they need and sit at the right, so the last one ends at the container's edge. */}
+      <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 md:grid-cols-[1fr_auto_auto] md:gap-x-16 lg:gap-x-24">
         <div className="space-y-3">
-          <Wordmark />
+          <Wordmark className="pointer-coarse:py-2" />
           <p className="max-w-xs text-sm text-muted-foreground">
             We help companies hire by looking at real work candidates have already done with AI, and build the rounds that follow from it.
           </p>
@@ -34,15 +35,16 @@ function FooterColumn({ title, links }: { title: string; links: { href: string; 
   return (
     <div>
       <h2 className="text-sm font-medium text-muted-foreground">{title}</h2>
-      <ul className="mt-3 space-y-2 text-sm">
+      {/* On touch screens each link is a 44 px row (the height is padding, the text stays the same size). */}
+      <ul className="mt-3 space-y-2 text-sm pointer-coarse:mt-1 pointer-coarse:space-y-0">
         {links.map((link) => (
           <li key={link.href}>
             {link.href.startsWith('mailto:') || link.href.startsWith('https:') ? (
-              <a href={link.href} className="hover:underline hover:underline-offset-4" {...(link.href.startsWith('https:') && { target: '_blank', rel: 'noreferrer' })}>
+              <a href={link.href} className="inline-block hover:underline hover:underline-offset-4 pointer-coarse:min-w-11 pointer-coarse:py-3" {...(link.href.startsWith('https:') && { target: '_blank', rel: 'noreferrer' })}>
                 {link.label}
               </a>
             ) : (
-              <Link href={link.href} className="hover:underline hover:underline-offset-4">
+              <Link href={link.href} className="inline-block hover:underline hover:underline-offset-4 pointer-coarse:min-w-11 pointer-coarse:py-3">
                 {link.label}
               </Link>
             )}

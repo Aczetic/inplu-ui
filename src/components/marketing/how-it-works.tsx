@@ -2,9 +2,9 @@
 
 // "How it works" on the landing page: four steps on the left, and a stage on the right that plays a short
 // scene for the active step, built from real-looking product UI (no images).
-// - Desktop: the stage stays centred in the window while the section scrolls by, and the step crossing the
-//   middle of the window becomes active. Each scene plays for at least MIN_SCENE_MS before the next
-//   replaces it. Clicking a step scrolls it to the middle.
+// - Desktop: the stage stays centred in the window while the steps scroll past it, and how far the page is
+//   through that stretch picks the step (stepAtScroll). Each scene plays for at least MIN_SCENE_MS before the
+//   next replaces it. Clicking a step scrolls to its part of the stretch.
 // - Phones: the stage sits above the list and the active step moves on by itself (paused while hovered or
 //   off screen); tapping a step jumps to it.
 // With reduced motion nothing advances on its own and each scene shows its final state.
@@ -13,8 +13,9 @@ import { Check, MousePointer2 } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ALEX_REPORT } from '@/components/marketing/demo-report';
 import { appear, Frame, usePhase, useTyped } from '@/components/marketing/scene-kit';
+import { WINDOW_LOOK } from '@/components/marketing/window-look';
 import { ScoreBar } from '@/components/marketing/score-bar';
-import { scrollToCenter, slowScrollWhileCentred } from '@/components/marketing/smooth-scroll';
+import { scrollToY, slowScrollWhileCentred } from '@/components/marketing/smooth-scroll';
 import { StatusBadge } from '@/components/marketing/status-badge';
 import { dimension } from '@/lib/rubric';
 import { scoreColor } from '@/lib/score-color';
@@ -60,7 +61,7 @@ const STEPS = [
   },
   {
     title: 'Plan the next round',
-    body: 'Every report comes with questions drawn from the candidate’s own work and what your company builds. Turn them into a live working round, or an AI interview that adds the candidate’s answers to the report.',
+    body: 'Every report comes with questions drawn from the candidate’s own work and what your company builds. Turn them into a live working round, or an AI interview that adds the candidate’s answers to the\u00a0report.',
     Scene: NextRoundScene,
   },
 ];
@@ -80,7 +81,7 @@ export function HowItWorksSteps() {
   // finished unseen while the reader was further up (or down) the page.
   const [replay, setReplay] = useState(0);
   const desktop = useDesktop();
-  const steps = useRef<(HTMLLIElement | null)[]>([]);
+  const stage = useRef<HTMLDivElement>(null);
   // The timer only runs on phones; on desktop, scrolling picks the step.
   const running = !desktop && inView && !hovered && !reduce;
 
@@ -103,19 +104,28 @@ export function HowItWorksSteps() {
     return () => clearTimeout(timer);
   }, [target, active, desktop]);
 
-  // Desktop: a step becomes active when it crosses a line across the middle of the window.
+  // Desktop: the step follows the scroll position (see stretch()), checked once a frame while scrolling.
   useEffect(() => {
     if (!desktop) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) setTarget(Number((entry.target as HTMLElement).dataset.step));
-        }
-      },
-      { rootMargin: '-50% 0px -50% 0px' },
-    );
-    steps.current.forEach((el) => el && observer.observe(el));
-    return () => observer.disconnect();
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const s = stretch();
+      if (!s) return;
+      const progress = (s.stickyTop - s.top) / s.travel;
+      setTarget(Math.min(STEPS.length - 1, Math.max(0, Math.floor(progress * STEPS.length))));
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', schedule);
+      window.removeEventListener('resize', schedule);
+    };
   }, [desktop]);
 
   // The slow zone follows the steps block (`ref`): from its top reaching the middle to its bottom leaving it.
@@ -124,14 +134,26 @@ export function HowItWorksSteps() {
     return slowScrollWhileCentred(ref.current, SLOW_SCROLL);
   }, [desktop]);
 
+  // Desktop: the stretch where the stage is stuck in the window while the steps scroll past. It starts with the
+  // steps' top level with the stage's top and ends with their bottom level with the stage's bottom; each step
+  // has a quarter of it. `top` is where the steps block is now, `stickyTop` where the stage sticks.
+  function stretch() {
+    if (!ref.current || !stage.current) return null;
+    const box = ref.current.getBoundingClientRect();
+    const stickyTop = parseFloat(getComputedStyle(stage.current).top);
+    const travel = box.height - stage.current.offsetHeight;
+    return travel > 0 ? { top: box.top, stickyTop, travel } : null;
+  }
+
   function entered() {
     setReplay((n) => n + 1);
   }
 
   function choose(i: number) {
     setTarget(i);
-    const el = steps.current[i];
-    if (desktop && el) scrollToCenter(el);
+    const s = desktop && stretch();
+    // To the middle of step i's part of the stretch.
+    if (s) scrollToY(window.scrollY + s.top - s.stickyTop + ((i + 0.5) / STEPS.length) * s.travel);
   }
 
   const { Scene } = STEPS[active];
@@ -145,11 +167,13 @@ export function HowItWorksSteps() {
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      <ol className="order-2 space-y-1 lg:order-1 lg:space-y-4 lg:pt-32 lg:pb-[22vh]">
+      {/* From lg the gaps and padding are generous: the steps' height less the stage's is the stretch that picks
+          the step, and this gives each step about 140 px of scrolling. */}
+      <ol className="order-2 space-y-1 lg:order-1 lg:space-y-16">
         {STEPS.map((step, i) => {
           const isActive = i === active;
           return (
-            <li key={step.title} ref={(el) => void (steps.current[i] = el)} data-step={i} className="relative">
+            <li key={step.title} className="relative">
               {/* The rail: grey for every step. The active step's fills in the direction of travel: over the step's time on
                   phones, quickly on desktop (where scrolling, not time, moves the steps on). */}
               <span aria-hidden className="absolute top-0 bottom-0 left-0 w-0.5 rounded-full bg-border" />
@@ -167,20 +191,15 @@ export function HowItWorksSteps() {
                 type="button"
                 onClick={() => choose(i)}
                 aria-current={isActive ? 'step' : undefined}
-                className="w-full rounded-r-xl py-4 pr-4 pl-6 text-left transition-colors outline-none hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50"
+                className="w-full rounded-r-xl py-4 pr-4 pl-6 text-left lg:py-6 transition-colors outline-none hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/50"
               >
                 <span className={cn('text-sm transition-colors', isActive ? 'text-foreground' : 'text-muted-foreground')}>Step {i + 1}</span>
-                <span className={cn('mt-1 block text-lg font-semibold tracking-tight transition-colors', !isActive && 'text-muted-foreground')}>
+                <span className={cn('mt-1 block text-lg font-semibold tracking-tight text-balance transition-colors', !isActive && 'text-muted-foreground')}>
                   {step.title}
                 </span>
-                <span
-                  className={cn(
-                    'mt-2 block text-[15px] leading-relaxed text-pretty transition-colors',
-                    isActive ? 'text-muted-foreground' : 'text-muted-foreground/60',
-                  )}
-                >
-                  {step.body}
-                </span>
+                {/* The same colour whether active or not: the rail and the title mark the active step, so every
+                    step stays readable. */}
+                <span className="mt-2 block text-[15px] leading-relaxed text-pretty text-muted-foreground">{step.body}</span>
               </button>
             </li>
           );
@@ -188,9 +207,16 @@ export function HowItWorksSteps() {
       </ol>
 
       <div className="order-1 lg:order-2">
-        {/* lg:sticky keeps the stage centred in the window (430 px tall) while the steps scroll past. Below 375 px
-            step 4's window wraps to 546 px, so the stage is taller there. */}
-        <div className="relative h-[500px] overflow-hidden rounded-2xl border bg-card max-[374px]:h-[588px] sm:h-[430px] lg:sticky lg:top-[calc(50vh-215px)]">
+        {/* As tall as the tallest scene (step 4's finished window) plus the padding, at each width. Measured: 546 px
+            at 320, 490 at 360, 454 at 375, 434 at 390, 418 at 430 and 386 px from sm, where the window reaches its
+            full width. lg:sticky keeps the stage centred in the window while the steps scroll past. */}
+        <div
+          ref={stage}
+          className={cn(
+            WINDOW_LOOK,
+            'relative h-[586px] overflow-hidden bg-card min-[360px]:h-[530px] min-[375px]:h-[494px] min-[390px]:h-[474px] min-[430px]:h-[458px] sm:h-[450px] lg:sticky lg:top-[calc(50vh-225px)]',
+          )}
+        >
           <div
             aria-hidden
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(var(--border)_1px,transparent_1px)] bg-[size:18px_18px] opacity-60"
@@ -230,10 +256,11 @@ function ApplyScene() {
             <Frame title="acme.com/careers">
               <p className="text-sm font-semibold">Open roles at Acme</p>
               <ul className="mt-3 divide-y rounded-lg border">
-                <li className="flex items-center justify-between gap-3 px-3 py-2.5">
+                {/* On narrow phones the button wraps under the role, so the role is never cut off. */}
+                <li className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2.5">
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium">Senior Backend Engineer</span>
-                    <span className="block text-xs text-muted-foreground">Remote · Payments</span>
+                    <span className="block text-sm font-medium">Senior Backend Engineer</span>
+                    <span className="block text-xs whitespace-nowrap text-muted-foreground">Remote · Payments</span>
                   </span>
                   <span className="relative shrink-0">
                     <motion.span
@@ -263,8 +290,8 @@ function ApplyScene() {
           <motion.div key="downloads" initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.3 }}>
             <Frame title="inplu.site/start · Acme">
               <p className="text-xs text-muted-foreground">Acme · Senior Backend Engineer</p>
-              <p className="mt-1 text-sm font-semibold">Share how you work with coding agents</p>
-              <p className="mt-1 text-xs text-muted-foreground">A few of your past sessions. You choose which.</p>
+              <p className="mt-1 text-sm font-semibold text-balance">Share how you work with coding agents</p>
+              <p className="mt-1 text-xs text-balance text-muted-foreground">A few of your past sessions. You choose which.</p>
               <div className="mt-4 flex gap-2">
                 <span className="flex h-8 min-w-0 flex-1 items-center rounded-md border px-2.5 text-xs">
                   <span className="truncate">{typed}</span>
@@ -402,17 +429,23 @@ function NextRoundScene() {
   const phase = usePhase([250, 900, 1800, 2400]);
   return (
     <Frame title="Next round · Alex Morgan">
+      {/* Each question's slot holds the question's own height from the start (an invisible copy), so the window
+          doesn't grow as they arrive. */}
       <ul className="space-y-2">
-        {QUESTIONS.map((q, i) =>
-          phase > i ? (
-            <motion.li key={q.text} {...appear} className="rounded-lg border px-3 py-2.5">
+        {QUESTIONS.map((q, i) => (
+          <li key={q.text} className={cn('grid rounded-lg border', phase <= i && 'border-dashed')}>
+            <div aria-hidden className="invisible col-start-1 row-start-1 px-3 py-2.5">
               <p className="text-sm text-pretty">{q.text}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{q.source}</p>
-            </motion.li>
-          ) : (
-            <li key={q.text} className="h-[76px] rounded-lg border border-dashed" aria-hidden />
-          ),
-        )}
+              <p className="mt-1 text-xs">{q.source}</p>
+            </div>
+            {phase > i && (
+              <motion.div {...appear} className="col-start-1 row-start-1 px-3 py-2.5">
+                <p className="text-sm text-pretty">{q.text}</p>
+                <p className="mt-1 text-xs text-muted-foreground">{q.source}</p>
+              </motion.div>
+            )}
+          </li>
+        ))}
       </ul>
       <div className="mt-3 space-y-2">
         <Toggle title="Live working round" detail="Built from session 3, with your interviewer" on={phase >= 3} />

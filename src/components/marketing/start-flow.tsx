@@ -135,7 +135,7 @@ function StartFlow({ urlCode, campaignId, pending = false }: { urlCode: string |
             <>
               <div className="mt-3 flex items-center justify-between gap-3 rounded-2xl border bg-card py-3 pr-3 pl-5 sm:pl-6">
                 <span className="min-w-0 font-mono text-2xl font-medium tracking-[0.08em] break-all sm:text-4xl">{code}</span>
-                <CopyButton value={code} label="Copy invite code" size="icon" />
+                <CopyButton value={code} label="Copy invite code" size="icon" className="pointer-coarse:-m-1.5 pointer-coarse:size-11" />
               </div>
               <p className="mt-2 text-sm text-muted-foreground">
                 It’s already filled in below.{' '}
@@ -174,7 +174,7 @@ function StartFlow({ urlCode, campaignId, pending = false }: { urlCode: string |
                   </div>
                 )
               ) : (
-                <p className="mt-2 text-[15px] text-pretty text-muted-foreground">
+                <p className="mt-2 text-[15px] text-balance text-muted-foreground">
                   {campaign === 'gone'
                     ? 'The link you came from doesn’t work, so we can’t send a code from here. Check with the company that shared it.'
                     : campaign !== 'open'
@@ -188,7 +188,7 @@ function StartFlow({ urlCode, campaignId, pending = false }: { urlCode: string |
                 <button
                   type="button"
                   onClick={() => setHaveCode(true)}
-                  className="mt-3 text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                  className="mt-3 text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground pointer-coarse:-my-3 pointer-coarse:mt-0 pointer-coarse:py-3"
                 >
                   I have a code
                 </button>
@@ -226,7 +226,7 @@ function StartFlow({ urlCode, campaignId, pending = false }: { urlCode: string |
             </Step>
             <Step n={2} icon={Download} title="Download the plugin">
               <p>Unzip it. You get a folder called inplu-plugin.</p>
-              <Button asChild variant="outline" size="lg" className="mt-3">
+              <Button asChild variant="outline" size="lg" className="mt-3 h-11 px-4">
                 <a href={PLUGIN.downloadUrl} download>
                   <Download data-icon="inline-start" />
                   Download plugin
@@ -356,11 +356,11 @@ function Step({ n, icon: Icon, title, children }: StepProps) {
             <Icon aria-hidden className="size-[18px]" />
           </span>
           <div className="min-w-0 flex-1">
-            <h3 className="font-medium">
+            <h3 className="font-medium text-balance">
               <span className="mr-2 text-sm font-normal text-muted-foreground">Step {n}</span>
               {title}
             </h3>
-            <div className="mt-1.5 text-[15px] leading-relaxed text-muted-foreground">{children}</div>
+            <div className="mt-1.5 text-[15px] leading-relaxed text-muted-foreground [&_p]:text-pretty">{children}</div>
           </div>
         </div>
       </Reveal>

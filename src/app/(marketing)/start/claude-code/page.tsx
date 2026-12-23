@@ -46,14 +46,17 @@ export default function ClaudeCodeStartPage() {
   return (
     <div className="mx-auto max-w-3xl px-4 pt-14 pb-24 sm:px-6 sm:pt-20">
       <Reveal>
-        <CodeLink href="/start" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
+        <CodeLink
+          href="/start"
+          className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground pointer-coarse:-my-3 pointer-coarse:py-3"
+        >
           <ArrowLeft aria-hidden className="size-4" />
           Choose a different tool
         </CodeLink>
         <h1 className="mt-3 text-4xl font-semibold tracking-[-0.03em] text-balance sm:text-5xl">Share how you work with Claude Code.</h1>
-        <p className="mt-5 text-lg text-pretty text-muted-foreground">
+        <p className="mt-5 text-lg text-balance text-muted-foreground">
           A hiring team invited you to share a few of your past Claude Code sessions. They’ll see an analysis of how you work, not your
-          prompts. You choose what to share, and you can stop at any point before you submit.
+          prompts. You choose what to share, and you can stop at any point before&nbsp;you&nbsp;submit.
         </p>
       </Reveal>
 
@@ -80,7 +83,7 @@ export default function ClaudeCodeStartPage() {
             </p>
             <div className="mt-6 grid gap-6 sm:grid-cols-2">
               <div>
-                <h3 className="text-sm font-medium text-muted-foreground">Never shared with the hiring team</h3>
+                <h3 className="text-sm font-medium text-balance text-muted-foreground">Never shared with the hiring team</h3>
                 <CheckList
                   className="mt-3"
                   icon={Ban}
@@ -93,7 +96,7 @@ export default function ClaudeCodeStartPage() {
                 />
               </div>
               <div>
-                <h3 className="text-sm font-medium text-muted-foreground">Stripped and discarded before analysis begins</h3>
+                <h3 className="text-sm font-medium text-balance text-muted-foreground">Stripped and discarded before analysis begins</h3>
                 <CheckList
                   className="mt-3"
                   icon={Ban}

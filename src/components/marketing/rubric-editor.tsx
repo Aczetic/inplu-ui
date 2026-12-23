@@ -7,8 +7,9 @@
 // weights come from src/lib/rubric.ts.
 import { AnimatePresence, motion, useInView } from 'motion/react';
 import { Check } from 'lucide-react';
-import { useRef } from 'react';
-import { appear, Frame, useAutoAdvance, useEntries, usePhase, useTyped } from '@/components/marketing/scene-kit';
+import { useEffect, useRef } from 'react';
+import { appear, Frame, useAutoAdvance, useEntries, usePhase, useReduceMotion, useTyped } from '@/components/marketing/scene-kit';
+import { WINDOW_LOOK } from '@/components/marketing/window-look';
 import { dimension, type DimensionId } from '@/lib/rubric';
 import { cn } from '@/lib/utils';
 
@@ -83,10 +84,33 @@ export function RubricEditor() {
   // Each entry remounts the scene, so the edit replays instead of having finished unseen.
   const [entries, enter] = useEntries();
   const key = `${index}-${entries}-${nonce}`;
+  const reduce = useReduceMotion();
+  const chips = useRef<HTMLDivElement>(null);
+
+  // On phones the chips' row scrolls sideways, so when the active role changes, the row (never the page) scrolls
+  // just enough to show its chip whole, past the row's 16 px padding.
+  useEffect(() => {
+    const row = chips.current;
+    const chip = row?.children[index] as HTMLElement | undefined;
+    if (!row || !chip || row.scrollWidth <= row.clientWidth) return;
+    const pad = 16;
+    const left = chip.offsetLeft - pad;
+    const right = chip.offsetLeft + chip.offsetWidth + pad - row.clientWidth;
+    const to = left < row.scrollLeft ? left : right > row.scrollLeft ? right : null;
+    if (to !== null) row.scrollTo({ left: to, behavior: reduce ? 'auto' : 'smooth' });
+  }, [index, reduce]);
 
   return (
     <motion.div ref={ref} onViewportEnter={enter} viewport={{ amount: 0.25 }} {...rootProps}>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Example roles">
+      {/* One row that never wraps: from sm the chips stretch to the window's width, so the row ends where the
+          window does (with less padding at lg, where the column is narrowest); on phones it scrolls sideways
+          inside the column, edge to edge. */}
+      <div
+        ref={chips}
+        className="relative -mx-4 -my-1 flex gap-1.5 overflow-x-auto px-4 py-1 [scrollbar-width:none] sm:mx-0 sm:overflow-visible sm:px-0 xl:gap-2"
+        role="group"
+        aria-label="Example roles"
+      >
         {ROLES.map((r, i) => {
           const active = i === index;
           return (
@@ -96,17 +120,18 @@ export function RubricEditor() {
               onClick={() => pick(i)}
               aria-pressed={active}
               className={cn(
-                'relative overflow-hidden rounded-full border px-3.5 py-1.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                'relative shrink-0 overflow-hidden rounded-full border px-3.5 py-1.5 text-sm whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background sm:flex-auto lg:max-xl:px-2 pointer-coarse:h-11',
                 active ? 'border-foreground bg-foreground text-background' : 'text-muted-foreground hover:text-foreground',
               )}
             >
               {r.role}
-              {/* How long until the next role: a thin line that fills along the bottom of the active chip. */}
+              {/* How long until the next role: a thin rounded line that fills along the bottom of the active chip,
+                  inset so the chip's round ends never cut it off. */}
               {active && running && (
                 <motion.span
                   key={key}
                   aria-hidden
-                  className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-background/60"
+                  className="absolute inset-x-3 bottom-[3px] h-0.5 origin-left rounded-full bg-background/60"
                   initial={{ scaleX: 0 }}
                   animate={{ scaleX: 1 }}
                   transition={{ duration: ROLE_MS / 1000, ease: 'linear' }}
@@ -117,8 +142,10 @@ export function RubricEditor() {
         })}
       </div>
 
-      {/* As tall as the tallest state (measured: 423 px on phones with two-line descriptions, 345 px from sm). */}
-      <div className="relative mt-5 h-[428px] sm:h-[348px]">
+      {/* As tall as the tallest role's window at each breakpoint's narrowest width, so the window keeps its height
+          while the roles change (measured: 503 px at 320, 470 px at 340, 438 px from 360, 345 px from sm, 377 px
+          from lg, where the column is narrow and descriptions wrap, and 361 px from xl). The window fills it. */}
+      <div className="relative mt-5 h-[504px] min-[340px]:h-[471px] min-[360px]:h-[440px] sm:h-[346px] lg:h-[378px] xl:h-[362px]">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={key}
@@ -143,7 +170,7 @@ function RoleScene({ edit, idle }: { edit: RoleEdit; idle: boolean }) {
   const rows = edit.dimensions.filter((id) => id !== edit.drop || phase < 3);
 
   return (
-    <Frame title={`Rubric · ${edit.opening}`} className="max-w-none">
+    <Frame title={`Rubric · ${edit.opening}`} className={cn(WINDOW_LOOK, 'h-full max-w-none')}>
       <ul className="space-y-1.5">
         <AnimatePresence initial={false}>
           {rows.map((id) => {
@@ -158,8 +185,8 @@ function RoleScene({ edit, idle }: { edit: RoleEdit; idle: boolean }) {
                 exit={{ opacity: 0, height: 0, paddingTop: 0, paddingBottom: 0, marginTop: 0, transition: { duration: 0.35 } }}
               >
                 <span className="min-w-0 flex-1">
-                  <span className={cn('block truncate text-sm font-medium', dropping && 'line-through')}>{d?.name}</span>
-                  <span className="line-clamp-2 text-xs text-muted-foreground sm:line-clamp-1">{d?.measures}</span>
+                  <span className={cn('block text-sm font-medium', dropping && 'line-through')}>{d?.name}</span>
+                  <span className="block text-xs text-balance text-muted-foreground">{d?.measures}</span>
                 </span>
                 {dropping ? (
                   <span className="shrink-0 text-xs text-muted-foreground">Dropped</span>
@@ -178,16 +205,16 @@ function RoleScene({ edit, idle }: { edit: RoleEdit; idle: boolean }) {
                     {name}
                     {name.length < edit.own.name.length && <span className="ml-0.5 inline-block h-3.5 w-px animate-pulse bg-foreground align-middle" />}
                   </span>
-                  <span className="shrink-0 rounded-[4px] bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">Your dimension</span>
+                  <span className="shrink-0 rounded-[4px] bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">Your dimension</span>
                 </span>
-                <span className="line-clamp-2 text-xs text-muted-foreground sm:line-clamp-1">{edit.own.measures}</span>
+                <span className="block text-xs text-balance text-muted-foreground">{edit.own.measures}</span>
               </span>
               <WeightPill weight={1} />
             </motion.li>
           )}
         </AnimatePresence>
       </ul>
-      <div className="mt-3 h-5 text-xs">
+      <div className="mt-3 min-h-5 text-xs">
         {phase >= 5 && (
           <motion.p {...appear} className="flex items-center gap-2">
             <Check aria-hidden className="size-3.5 text-success" />
@@ -202,7 +229,7 @@ function RoleScene({ edit, idle }: { edit: RoleEdit; idle: boolean }) {
 function WeightPill({ weight, pulse = false }: { weight: number; pulse?: boolean }) {
   return (
     <motion.span
-      className={cn('shrink-0 rounded-full border px-2 py-0.5 text-[11px] tabular-nums transition-colors', pulse && 'border-foreground')}
+      className={cn('shrink-0 rounded-full border px-2 py-0.5 text-xs tabular-nums transition-colors', pulse && 'border-foreground')}
       animate={pulse ? { scale: [1, 1.15, 1] } : {}}
       transition={{ duration: 0.35 }}
     >
